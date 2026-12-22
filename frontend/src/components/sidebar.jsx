@@ -1,146 +1,325 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import "../components_css/sidebar.css";
 import Mycontext from "../mycontext";
 import axios from "axios";
 import { toast } from "react-toastify";
 import Profile from "./profile";
 
-function sidebar() {
+const API_URL = "https://backend-u54n.onrender.com";
 
-    const { allthreads, setallthreads, isnewchat
-        , setisnewchat, currentchat, setcurrnetchat, currentid, setcurrentid } = useContext(Mycontext);
+function Sidebar() {
+    const {
+        allthreads,
+        setallthreads,
+        setisnewchat,
+        setcurrnetchat,
+        currentid,
+        setcurrentid,
+    } = useContext(Mycontext);
+
+    const [editingId, setEditingId] = useState(null);
+    const [newTitle, setNewTitle] = useState("");
+    const [activeMenu, setActiveMenu] = useState(null);
 
     function newchat() {
         setcurrentid(crypto.randomUUID());
         setisnewchat(true);
         setcurrnetchat([]);
+        setEditingId(null);
+        setNewTitle("");
+        setActiveMenu(null);
     }
-    function oldchat(threadid) {
+
+    async function oldchat(threadid) {
+        setActiveMenu(null);
+        setEditingId(null);
+        setNewTitle("");
         setcurrentid(threadid);
         setisnewchat(false);
-        axios.get(`https://backend-u54n.onrender.com/api/threads/${threadid}`,
-            {
-                withCredentials: true
-            })
-            .then((response) => {
-                setcurrnetchat(response.data);
-            })
-            .catch((err)=>{
-                toast.error(err.response?.data || "Something went wrong");
-            })
+
+        try {
+            const response = await axios.get(
+                `${API_URL}/api/threads/${threadid}`,
+                { withCredentials: true }
+            );
+            setcurrnetchat(response.data);
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                "Unable to open this conversation"
+            );
+        }
     }
-    function unpin(threadid) {
-        axios.put(`https://backend-u54n.onrender.com/api/threads/${threadid}/unpin`, {},
-            {
-                withCredentials: true
-            })
-            .then((response) => {
-                setallthreads((prev) =>
-                    prev.map((thread) =>
-                        thread.threadid === threadid
-                            ? response.data
-                            : thread
-                    )
-                );
-            })
-            .catch((err)=>{
-                toast.error(err.response?.data || "Something went wrong");
-            })
+
+    function startRename(thread) {
+        setEditingId(thread.threadid);
+        setNewTitle(thread.title || "");
+        setActiveMenu(null);
     }
-    function pin(threadid) {
-        axios.put(`https://backend-u54n.onrender.com/api/threads/${threadid}/pin`, {},
-            {
-                withCredentials: true
-            })
-            .then((response) => {
-                setallthreads((prev) =>
-                    prev.map((thread) =>
-                        thread.threadid === threadid
-                            ? response.data
-                            : thread
-                    )
-                );
-            })
-            .catch((err)=>{
-                toast.error(err.response?.data || "Something went wrong");
-            })
+
+    async function saveRename(threadid) {
+        const trimmedTitle = newTitle.trim();
+
+        if (!trimmedTitle) {
+            toast.error("Conversation name cannot be empty");
+            return;
+        }
+
+        if (trimmedTitle.length > 100) {
+            toast.error("Title cannot exceed 100 characters");
+            return;
+        }
+
+        try {
+            const response = await axios.put(
+                `${API_URL}/api/threads/${threadid}/rename`,
+                { title: trimmedTitle },
+                { withCredentials: true }
+            );
+
+            const updatedConversation = response.data?.conversation;
+
+            if (!updatedConversation) {
+                throw new Error("The server did not return the updated conversation.");
+            }
+
+            setallthreads((prev) =>
+                prev.map((thread) =>
+                    thread.threadid === threadid ? updatedConversation : thread
+                )
+            );
+
+            setEditingId(null);
+            setNewTitle("");
+            toast.success("Conversation renamed successfully");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                err.message ||
+                "Failed to rename conversation"
+            );
+        }
     }
-    function deletethread(threadid) {
-        axios.delete(`https://backend-u54n.onrender.com/api/threads/${threadid}`,
-            {
-                withCredentials: true
-            })
-            .then((response) => {
-                setallthreads((prev) => {
-                    return prev.filter((thread) => {
-                        return thread.threadid != response.data.threadid
-                    })
-                })
-                if (currentid == threadid) {
-                    newchat();
-                }
-                toast.success("Chat was deleted successfully");
-            }).catch((err)=>{
-                toast.error(err.response?.data || "Something went wrong");
-            })
+
+    function cancelRename() {
+        setEditingId(null);
+        setNewTitle("");
     }
+
+    async function updatePin(threadid, shouldPin) {
+        const action = shouldPin ? "pin" : "unpin";
+
+        try {
+            const response = await axios.put(
+                `${API_URL}/api/threads/${threadid}/${action}`,
+                {},
+                { withCredentials: true }
+            );
+
+            setallthreads((prev) =>
+                prev.map((thread) =>
+                    thread.threadid === threadid ? response.data : thread
+                )
+            );
+
+            setActiveMenu(null);
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                `Failed to ${action} conversation`
+            );
+        }
+    }
+
+    async function deletethread(threadid) {
+        try {
+            await axios.delete(
+                `${API_URL}/api/threads/${threadid}`,
+                { withCredentials: true }
+            );
+
+            setallthreads((prev) =>
+                prev.filter((thread) => thread.threadid !== threadid)
+            );
+
+            if (currentid === threadid) {
+                newchat();
+            }
+
+            setActiveMenu(null);
+            toast.success("Conversation deleted successfully");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                "Failed to delete conversation"
+            );
+        }
+    }
+
+    function renderThread(thread, pinned = false) {
+        const isEditing = editingId === thread.threadid;
+        const isMenuOpen = activeMenu === thread.threadid;
+
+        return (
+            <li
+                key={thread.threadid}
+                onClick={() => {
+                    if (!isEditing) oldchat(thread.threadid);
+                }}
+                className={currentid === thread.threadid ? "active-thread" : ""}
+            >
+                <div className="thread-info">
+                    <i className="fa-regular fa-comment" aria-hidden="true"></i>
+
+                    {isEditing ? (
+                        <input
+                            className="rename-input"
+                            value={newTitle}
+                            autoFocus
+                            maxLength={100}
+                            aria-label="Conversation name"
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setNewTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                                e.stopPropagation();
+
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    saveRename(thread.threadid);
+                                }
+
+                                if (e.key === "Escape") {
+                                    cancelRename();
+                                }
+                            }}
+                        />
+                    ) : (
+                        <span title={thread.title}>{thread.title || "Untitled conversation"}</span>
+                    )}
+                </div>
+
+                <div
+                    className="thread-actions"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {isEditing ? (
+                        <>
+                            <button
+                                type="button"
+                                title="Save"
+                                aria-label="Save conversation name"
+                                onClick={() => saveRename(thread.threadid)}
+                            >
+                                <i className="fa-solid fa-check" aria-hidden="true"></i>
+                            </button>
+
+                            <button
+                                type="button"
+                                title="Cancel"
+                                aria-label="Cancel renaming"
+                                onClick={cancelRename}
+                            >
+                                <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <button
+                                type="button"
+                                title="More options"
+                                aria-label={`More options for ${thread.title || "conversation"}`}
+                                aria-expanded={isMenuOpen}
+                                onClick={() =>
+                                    setActiveMenu(isMenuOpen ? null : thread.threadid)
+                                }
+                            >
+                                <i className="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                            </button>
+
+                            {isMenuOpen && (
+                                <div className="thread-menu">
+                                    <button
+                                        type="button"
+                                        onClick={() => startRename(thread)}
+                                    >
+                                        <i className="fa-solid fa-pen" aria-hidden="true"></i>
+                                        <span>Rename</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => updatePin(thread.threadid, !pinned)}
+                                    >
+                                        <i
+                                            className={`fa-solid fa-thumbtack${pinned ? " unpin-icon" : ""}`}
+                                            aria-hidden="true"
+                                        ></i>
+                                        <span>{pinned ? "Unpin" : "Pin"}</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => deletethread(thread.threadid)}
+                                    >
+                                        <i className="fa-regular fa-trash-can" aria-hidden="true"></i>
+                                        <span>Delete</span>
+                                    </button>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            </li>
+        );
+    }
+
+    const pinnedThreads = (allthreads || []).filter((thread) => thread.ispinned);
+    const recentThreads = (allthreads || []).filter((thread) => !thread.ispinned);
 
     return (
         <div className="sidebar">
             <div className="sidebar-nav">
                 <div className="nav-logos">
-                    <button onClick={newchat}><h5 className="name">ChatGPT</h5></button>
-                    <button className="search "><i class="fa-brands fa-sistrix"></i></button>
+                    <button type="button" onClick={newchat}>
+                        <h5 className="name">ChatGPT</h5>
+                    </button>
+
+                    <button type="button" className="search" aria-label="Search conversations">
+                        <i className="fa-brands fa-sistrix" aria-hidden="true"></i>
+                    </button>
                 </div>
-                <button className="btn new-chat " onClick={newchat}><i className="fa-regular fa-pen-to-square" ></i><span className="mx-2">New chat</span></button>
+
+                <button
+                    type="button"
+                    className="btn new-chat"
+                    onClick={newchat}
+                >
+                    <i className="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+                    <span className="mx-2">New chat</span>
+                </button>
             </div>
+
             <div className="siderbar-body">
-                <h5>Pinned <button><i class="fa-solid fa-chevron-right"></i></button></h5>
+                <h5>Pinned</h5>
                 <ul>
-                    {allthreads
-                        .filter((thread) => thread.ispinned)
-                        .map((thread) => {
-                            if (thread.ispinned) {
-                                return <li key={thread.threadid} onClick={() => { oldchat(thread.threadid) }}>
-                                    <div>
-                                        <i class="fa-regular fa-comment"></i>
-                                        <span>{thread.title}</span>
-                                    </div>
-                                    <div>
-                                        <button onClick={(e) => { e.stopPropagation(); unpin(thread.threadid); }}><i class="fa-solid fa-thumbtack-slash"></i></button>
-                                        <button onClick={(e) => { e.stopPropagation(); deletethread(thread.threadid) }}><i class="fa-regular fa-trash-can"></i></button>
-                                    </div>
-                                </li>
-                            }
-                        })}
+                    {pinnedThreads.map((thread) => renderThread(thread, true))}
                 </ul>
-                <h5>Recent <button><i class="fa-solid fa-chevron-right"></i></button></h5>
+
+                <h5>Recent</h5>
                 <ul>
-                    {allthreads
-                        .filter((thread) => !thread.ispinned)
-                        .map((thread) => {
-                            if (!thread.ispinned) {
-                                return <li key={thread.threadid} onClick={() => { oldchat(thread.threadid) }}>
-                                    <div>
-                                        <i class="fa-regular fa-comment"></i>
-                                        <span>{thread.title}</span>
-                                    </div>
-                                    <div>
-                                        <button onClick={(e) => { e.stopPropagation(); pin(thread.threadid); }}><i class="fa-solid fa-thumbtack"></i></button>
-                                        <button onClick={(e) => { e.stopPropagation(); deletethread(thread.threadid) }}><i class="fa-regular fa-trash-can"></i></button>
-                                    </div>
-                                </li>
-                            }
-                        })}
+                    {recentThreads.map((thread) => renderThread(thread, false))}
                 </ul>
             </div>
+
             <div className="sidebar-fotter">
-                <Profile/>
+                <Profile />
             </div>
         </div>
-    )
+    );
 }
 
-
-export default sidebar;
-
+export default Sidebar;

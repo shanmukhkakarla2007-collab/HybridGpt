@@ -8,8 +8,9 @@ import { toast } from "react-toastify";
 
 function chatwindow() {
 
-    const { prompt, setprompt, reply, setreply, currentid, setcurrentid, isnewchat, isrecording, setisrecording,
+    const { prompt, setprompt, reply, setreply, currentid, setcurrentid, isnewchat, isrecording, setisrecording,isfileselected,setisfileselected,
         setisnewchat, currentchat, setcurrnetchat, allthreads, setallthreads, isloading, setisloading } = useContext(Mycontext);
+
 
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
@@ -118,14 +119,16 @@ function chatwindow() {
             })
     }
 
+
     return (
         <div className="chatwindow">
             <Chat modelrequest={modelrequest}/>
             {isloading && <div className="loader-div">
                 <RingLoader color="white" className="loader" />
             </div>}
-            <div className="input" style={isnewchat ? { bottom: "20rem" } : { bottom: "1.5rem" }}>
-                <button className="fileuploadbtn"><i className="fa-solid fa-plus fileupload"></i></button>
+            <div className="input" style={{bottom: isnewchat ? "20rem" : "1.5rem"}}>
+
+                <button className="fileuploadbtn" ><i className="fa-solid fa-plus fileupload"></i></button>
                 <input onKeyDown={(e) => {
                     if (e.key === "Enter" && !isrecording) {
                         modelrequest(prompt);

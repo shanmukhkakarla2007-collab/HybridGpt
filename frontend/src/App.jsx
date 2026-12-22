@@ -23,11 +23,12 @@ function App() {
   const [isrecording,setisrecording]=useState(false);
   const [editidx,seteditidx]=useState(null);
   const [editmsg,seteditmsg]=useState("");
+  const [isfileselected,setisfileselected]=useState(false);
 
   const providervalue = {
     prompt, setprompt, reply, setreply, currentid, setcurrentid, isloading, setisloading,user,setuser,isrecording,setisrecording,
     allthreads, setallthreads, isnewchat, setisnewchat, currentchat, setcurrnetchat, isloggedin, setisloggedin,
-    editidx,seteditidx,editmsg,seteditmsg
+    editidx,seteditidx,editmsg,seteditmsg,isfileselected,setisfileselected
   };
 
   useEffect(() => {

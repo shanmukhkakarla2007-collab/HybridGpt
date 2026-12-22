@@ -119,6 +119,53 @@ app.put("/api/threads/:threadid/pin", logincheck, async (req, res, next) => {
     }
     res.json(updatedhread);
 })
+app.put("/api/threads/:threadid/rename",logincheck,wrapasync(async (req, res) => {
+        const { title } = req.body;
+        const { threadid } = req.params;
+
+        // Validate title
+        if (!title || !title.trim()) {
+            return res.status(400).json({
+                message: "Conversation name cannot be empty"
+            });
+        }
+
+        if (title.trim().length > 100) {
+            return res.status(400).json({
+                message: "Title cannot exceed 100 characters"
+            });
+        }
+
+        // Find using threadid instead of _id
+        const conversation = await threads.findOneAndUpdate(
+            {
+                threadid: threadid,
+                user: req.user.id
+            },
+            {
+                $set: {
+                    title: title.trim()
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!conversation) {
+            return res.status(404).json({
+                message: "Conversation not found"
+            });
+        }
+
+        res.status(200).json({
+            message: "Conversation renamed successfully",
+            conversation
+        });
+    })
+);
+
 app.post("/api/signup", signupvalidation, wrapasync(async (req, res, next) => {
     const { username, email, password } = req.body;
     const finduser = await users.findOne({ $or: [{ username: username }, { email: email }] });
