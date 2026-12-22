@@ -302,8 +302,34 @@ function Sidebar() {
                     <span className="mx-2">New chat</span>
                 </button>
             </div>
-
             <div className="siderbar-body">
+
+                {/* Show Pinned section only when pinned conversations exist */}
+                {pinnedThreads.length > 0 && (
+                    <>
+                        <h5>Pinned</h5>
+                        <ul>
+                            {pinnedThreads.map((thread) =>
+                                renderThread(thread, true)
+                            )}
+                        </ul>
+                    </>
+                )}
+
+                {/* Recent conversations */}
+                {recentThreads.length > 0 && (
+                    <>
+                        <h5>Recent</h5>
+                        <ul>
+                            {recentThreads.map((thread) =>
+                                renderThread(thread, false)
+                            )}
+                        </ul>
+                    </>
+                )}
+
+            </div>
+            {/* <div className="siderbar-body">
                 <h5>Pinned</h5>
                 <ul>
                     {pinnedThreads.map((thread) => renderThread(thread, true))}
@@ -313,7 +339,7 @@ function Sidebar() {
                 <ul>
                     {recentThreads.map((thread) => renderThread(thread, false))}
                 </ul>
-            </div>
+            </div> */}
 
             <div className="sidebar-fotter">
                 <Profile />
