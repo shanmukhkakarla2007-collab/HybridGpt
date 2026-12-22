@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import "../components_css/sidebar.css";
 import Mycontext from "../mycontext";
 import axios from "axios";
@@ -20,6 +20,54 @@ function Sidebar() {
     const [editingId, setEditingId] = useState(null);
     const [newTitle, setNewTitle] = useState("");
     const [activeMenu, setActiveMenu] = useState(null);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [searchResults, setSearchResults] = useState([]);
+    const [isSearching, setIsSearching] = useState(false);
+
+
+
+    useEffect(() => {
+        const query = searchQuery.trim();
+
+        if (!query) {
+            setSearchResults([]);
+            setIsSearching(false);
+            return;
+        }
+
+        const controller = new AbortController();
+
+        const timer = setTimeout(async () => {
+            try {
+                setIsSearching(true);
+
+                const response = await axios.get(
+                    `${API_URL}/api/threads/search`,
+                    {
+                        params: { q: query },
+                        withCredentials: true,
+                        signal: controller.signal
+                    }
+                );
+
+                setSearchResults(response.data.results || []);
+            } catch (err) {
+                if (err.code !== "ERR_CANCELED") {
+                    toast.error("Failed to search conversations");
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setIsSearching(false);
+                }
+            }
+        }, 400);
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [searchQuery]);
+
 
     function newchat() {
         setcurrentid(crypto.randomUUID());
@@ -287,12 +335,27 @@ function Sidebar() {
                     <button type="button" onClick={newchat}>
                         <h5 className="name">ChatGPT</h5>
                     </button>
+                    <div className="conversation-search">
+                        <i className="fa-solid fa-magnifying-glass"></i>
 
-                    <button type="button" className="search" aria-label="Search conversations">
-                        <i className="fa-brands fa-sistrix" aria-hidden="true"></i>
-                    </button>
+                        <input
+                            type="text"
+                            placeholder="Search conversations..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery("")}
+                                title="Clear search"
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        )}
+                    </div>
                 </div>
-
                 <button
                     type="button"
                     className="btn new-chat"
@@ -302,44 +365,79 @@ function Sidebar() {
                     <span className="mx-2">New chat</span>
                 </button>
             </div>
+
+
             <div className="siderbar-body">
+                {searchQuery.trim() ? (
+                    <div className="search-results">
+                        <h5>Search Results</h5>
 
-                {/* Show Pinned section only when pinned conversations exist */}
-                {pinnedThreads.length > 0 && (
+                        {isSearching && <p>Searching...</p>}
+
+                        {!isSearching && searchResults.length === 0 && (
+                            <p className="no-results">
+                                No conversations found.
+                            </p>
+                        )}
+
+                        {!isSearching && searchResults.map((thread) => (
+                            <div
+                                className="search-result-item"
+                                key={thread.threadid}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    oldchat(thread.threadid);
+                                    setSearchQuery("");
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        oldchat(thread.threadid);
+                                        setSearchQuery("");
+                                    }
+                                }}
+                            >
+                                <div className="result-title">
+                                    <i className="fa-regular fa-comment"></i>
+                                    <span>{thread.title || "Untitled conversation"}</span>
+                                </div>
+
+                                <small>
+                                    Found in {thread.matchedIn === "title"
+                                        ? "conversation title"
+                                        : "message"}
+                                </small>
+
+                                <p>{thread.snippet}</p>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
                     <>
-                        <h5>Pinned</h5>
-                        <ul>
-                            {pinnedThreads.map((thread) =>
-                                renderThread(thread, true)
-                            )}
-                        </ul>
+                        {pinnedThreads.length > 0 && (
+                            <>
+                                <h5>Pinned</h5>
+                                <ul>
+                                    {pinnedThreads.map((thread) =>
+                                        renderThread(thread, true)
+                                    )}
+                                </ul>
+                            </>
+                        )}
+
+                        {recentThreads.length > 0 && (
+                            <>
+                                <h5>Recent</h5>
+                                <ul>
+                                    {recentThreads.map((thread) =>
+                                        renderThread(thread, false)
+                                    )}
+                                </ul>
+                            </>
+                        )}
                     </>
                 )}
-
-                {/* Recent conversations */}
-                {recentThreads.length > 0 && (
-                    <>
-                        <h5>Recent</h5>
-                        <ul>
-                            {recentThreads.map((thread) =>
-                                renderThread(thread, false)
-                            )}
-                        </ul>
-                    </>
-                )}
-
             </div>
-            {/* <div className="siderbar-body">
-                <h5>Pinned</h5>
-                <ul>
-                    {pinnedThreads.map((thread) => renderThread(thread, true))}
-                </ul>
-
-                <h5>Recent</h5>
-                <ul>
-                    {recentThreads.map((thread) => renderThread(thread, false))}
-                </ul>
-            </div> */}
 
             <div className="sidebar-fotter">
                 <Profile />

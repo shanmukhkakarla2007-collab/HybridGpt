@@ -277,6 +277,62 @@ app.put("/api/threads/:threadid/edit", logincheck, wrapasync(async (req, res, ne
     res.json(thread);
 }))
 
+app.get("/api/threads/search",logincheck,wrapasync(async (req, res) => {
+
+        const query = req.query.q?.trim();
+
+        if (!query) {
+            return res.json({ results: [] });
+        }
+
+        if (query.length > 100) {
+            return res.status(400).json({
+                message: "Search query is too long"
+            });
+        }
+
+        // Escape special regex characters supplied by the user
+        const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const searchRegex = new RegExp(escapedQuery, "i");
+
+        const conversations = await threads.find({
+            user: req.user.id,
+            $or: [
+                { title: searchRegex },
+                { "messages.content": searchRegex }
+            ]
+        })
+        .select("threadid title ispinned updatedat messages")
+        .sort({ updatedat: -1 })
+        .limit(30)
+        .lean();
+
+        const results = conversations.map((conversation) => {
+            const titleMatch = searchRegex.test(conversation.title || "");
+
+            const matchingMessage = conversation.messages?.find((message) => searchRegex.test(message.content || ""));
+
+            const matchedText = titleMatch
+                ? conversation.title
+                : matchingMessage?.content || "";
+
+            return {
+                threadid: conversation.threadid,
+                title: conversation.title,
+                ispinned: conversation.ispinned,
+                updatedat: conversation.updatedat,
+                matchedIn: titleMatch ? "title" : "message",
+                snippet: matchedText.length > 160
+                    ? `${matchedText.slice(0, 160)}...`
+                    : matchedText
+            };
+        });
+
+        res.json({ results });
+    })
+);
+
+
 
 
 
