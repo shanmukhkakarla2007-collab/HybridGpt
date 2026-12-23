@@ -1,54 +1,65 @@
-.chat{
+
+.chat {
     padding: 0rem 15rem 13rem 15rem;
     color: white;
+    box-sizing: border-box;
 }
-.chat-heading{
+
+.chat-heading {
     margin-top: 20rem;
     text-align: center;
     color: white;
 }
-.userdiv{
+
+.userdiv {
     justify-content: center;
     align-items: flex-end;
-    margin-top: 3rem;
+    margin-top: 1rem;
     flex-direction: column;
     margin-bottom: 1rem;
     display: flex;
 }
-.userdiv:hover .editchat{
-   visibility: visible;
+
+.userdiv:hover .editchat {
+    visibility: visible;
 }
-.userresponse{
+
+.userresponse {
     background-color: rgb(23, 62, 118);
     border-radius: 50px;
-    padding: 1rem 1rem;
+    padding: 1rem;
     color: white;
 }
-.editchat{
+
+.editchat {
     display: flex;
     justify-content: flex-end;
     align-items: center;
     color: white;
-    margin-bottom: 2rem;
-    margin-top: 0.6rem;
-    font-size: 0.9rem;
+    margin-bottom: 0rem;
+    margin-top: 0rem;
+    font-size: 0.75rem;
     visibility: hidden;
 }
-.editchat button{
+
+.editchat button {
     background-color: black;
-    border:none;
-    color:white;
+    border: none;
+    color: white;
 }
-.hljs{
-    border-radius: 14px !important;
+
+.hljs {
+    border-radius: 12px !important;
 }
-pre{
+
+pre {
     white-space: pre-wrap;
 }
-textarea{
+
+textarea {
     width: 100%;
     height: 7rem;
-    padding: 1rem 1rem;
+    padding: 1rem;
     margin-top: 3rem;
     border-radius: 1rem;
     margin-bottom: 1rem;
@@ -56,36 +67,41 @@ textarea{
     background-color: #262626;
     border: none;
     resize: none;
+    box-sizing: border-box;
 }
-textarea:focus{
+
+textarea:focus {
     outline: none;
     border: none;
 }
-.editcontainer{
+
+.editcontainer {
     position: relative;
-    
 }
-.editbuttons{
+
+.editbuttons {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     position: relative;
     bottom: 4rem;
 }
-.editbuttons .cancel{
+
+.editbuttons .cancel {
     margin-right: 1rem;
-    border:none;
+    border: none;
     background-color: rgba(0, 0, 0, 0.656);
     color: white;
     padding: 0.3rem 0.8rem;
     border-radius: 1rem;
     display: flex;
     align-items: center;
-    border: 0.2px solid rgba(154, 151, 151, 0.407) ;
+    border: 0.2px solid rgba(154, 151, 151, 0.407);
 }
-.editbuttons .send{
+
+.editbuttons .send {
     margin-right: 1rem;
-    border:none;
+    border: none;
     background-color: white;
     color: black;
     padding: 0.3rem 0.8rem;
@@ -93,52 +109,114 @@ textarea:focus{
     font-weight: 500;
 }
 
+/* Assistant response text */
+
+.assistant-response {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    color: #f1f1f1;
+    line-height: 1.7;
+}
+
+.assistant-response p {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 14px 0;
+}
+
+.assistant-response > * {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* Assistant action buttons */
+
 .assistant-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     margin-top: 12px;
+    margin-bottom: 24px;
 }
 
-.assistant-actions button,
-.copy-code-btn {
+.assistant-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 5px 7px 0px;
     border: none;
+    border-radius: 7px;
     background: transparent;
-    color: #888;
+    color: #999;
+    font-size: 0.85rem;
     cursor: pointer;
-    padding: 6px 9px;
-    border-radius: 6px;
-    transition: background 0.2s, color 0.2s;
+    transition: background 0.2s ease, color 0.2s ease;
 }
 
-.assistant-actions button:hover,
-.copy-code-btn:hover {
-    background: #333;
+.assistant-actions button:hover {
+    /* background: #292929; */
     color: white;
 }
+
+/* Code block */
 
 .code-container {
     position: relative;
-    margin: 12px 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 14px 0 18px 0;
+    padding: 0;
 }
 
 .code-container pre {
-    padding-top: 42px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 !important;
+    padding: 48px 0px 16px;
     overflow-x: auto;
-    border-radius: 8px;
+    white-space: pre;
+    border-radius: 12px;
 }
+
+.code-container pre code {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 0.9rem;
+    line-height: 1.65;
+}
+
+/* Copy code button */
 
 .copy-code-btn {
     position: absolute;
-    top: 6px;
-    right: 8px;
-    z-index: 1;
+    top: 2px;
+    right: 0px;
+    z-index: 5;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    background: #303030;
+    padding: 6px 11px;
+    background: #303036;
+    color: #e5e5e5;
+    border: 1px solid #414149;
+    border-radius: 7px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.copy-code-btn:hover {
+    background: #45454d;
     color: white;
 }
+
+/* Streaming indicator */
 
 .streaming-indicator {
     display: inline-flex;
@@ -146,7 +224,7 @@ textarea:focus{
     gap: 8px;
     color: #999;
     font-size: 12px;
-    margin-top: 8px;
+    margin-top: 10px;
 }
 
 .streaming-indicator span {
@@ -161,16 +239,30 @@ textarea:focus{
     from {
         opacity: 0.3;
     }
+
     to {
         opacity: 1;
     }
 }
 
-.stopbtn {
-    background: #b33a3a;
-    color: white;
-}
+/* Responsive adjustments */
 
-.stopbtn:hover {
-    background: #922d2d;
+@media (max-width: 768px) {
+    .chat {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .assistant-actions {
+        gap: 5px;
+        flex-wrap: wrap;
+    }
+
+    .assistant-actions button {
+        padding: 6px 8px;
+    }
+
+    .code-container pre {
+        font-size: 0.85rem;
+    }
 }

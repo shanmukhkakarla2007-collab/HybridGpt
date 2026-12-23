@@ -1,23 +1,27 @@
 
-.chatwindow{
+.chatwindow {
     width: 79%;
     box-sizing: border-box;
     position: relative;
     overflow-y: scroll;
 }
+
 .chatwindow::-webkit-scrollbar {
     width: 8px;
 }
+
 .chatwindow::-webkit-scrollbar-thumb {
     background-color: #262626;
     border-radius: 10px;
     height: 1rem;
 }
-.chatwindow::-webkit-scrollbar-thumb:hover{
+
+.chatwindow::-webkit-scrollbar-thumb:hover {
     background-color: rgba(255, 255, 255, 0.763);
 }
-.loader-div{
-    position:fixed;
+
+.loader-div {
+    position: fixed;
     bottom: 6rem;
     display: flex;
     justify-content: center;
@@ -26,17 +30,21 @@
     left: 20rem;
     right: 0;
 }
-.input{
+
+/* Input area */
+
+.input {
     display: flex;
     justify-content: center;
     align-items: center;
     width: 79%;
-    position:fixed;
+    position: fixed;
     bottom: 1.5rem;
     left: 20rem;
     right: 0;
 }
-.input input{
+
+.input input {
     width: 60%;
     padding: 0.7rem 6rem 0.7rem 4rem;
     box-sizing: border-box;
@@ -46,38 +54,123 @@
     color: rgba(255, 255, 255, 0.82);
     font-size: 1rem;
 }
-.input input:focus{
+
+.input input:focus {
     outline: none;
     border: none;
 }
-.fileuploadbtn{
+
+.fileuploadbtn {
     position: relative;
     left: 3rem;
     background-color: #262626;
     z-index: 2;
     border: none;
+    cursor: pointer;
 }
-.fileupload{
+
+.fileupload {
     color: rgba(255, 255, 255, 0.82);
 }
-.vocalbtn{
+
+.vocalbtn {
     position: relative;
     right: 5rem;
     background-color: #262626;
     z-index: 2;
     border: none;
+    cursor: pointer;
 }
-.vocal{
+
+.vocal {
     color: rgba(255, 255, 255, 0.82);
 }
-.sendbtn{
+
+.sendbtn {
     position: relative;
     right: 4rem;
     background-color: #262626;
     z-index: 2;
     border: none;
+    cursor: pointer;
 }
-.send{
+
+.send {
     color: rgba(255, 255, 255, 0.82);
     font-size: 0.9rem;
+}
+
+/* Stop generation */
+
+.stopbtn {
+    position: relative;
+    right: 4rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    background: #b33a3a;
+    color: white;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.stopbtn:hover {
+    background: #922d2d;
+    transform: scale(1.05);
+}
+
+.stopbtn i {
+    color: white;
+    font-size: 0.85rem;
+}
+
+/* Disabled controls */
+
+.input input:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.sendbtn:disabled,
+.vocalbtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Responsive layout */
+
+@media (max-width: 768px) {
+    .chatwindow {
+        width: 100%;
+    }
+
+    .input {
+        width: 100%;
+        left: 0;
+        padding: 0 10px;
+        box-sizing: border-box;
+    }
+
+    .input input {
+        width: 100%;
+        padding-left: 3.5rem;
+        padding-right: 5rem;
+    }
+
+    .fileuploadbtn {
+        left: 2.5rem;
+    }
+
+    .vocalbtn {
+        right: 4rem;
+    }
+
+    .sendbtn,
+    .stopbtn {
+        right: 3rem;
+    }
 }
