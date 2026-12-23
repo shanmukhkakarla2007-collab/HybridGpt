@@ -330,7 +330,6 @@ app.put("/api/threads/:threadid/rename",logincheck,wrapasync(async (req, res) =>
         });
     })
 );
-
 app.post("/api/signup", signupvalidation, wrapasync(async (req, res, next) => {
     const { username, email, password } = req.body;
     const finduser = await users.findOne({ $or: [{ username: username }, { email: email }] });
