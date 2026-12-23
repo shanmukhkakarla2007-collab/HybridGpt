@@ -1,96 +1,219 @@
-import Mycontext from "../mycontext";
-import { useContext, useEffect } from "react";
+
 import "../components_css/chat.css";
+import Mycontext from "../mycontext";
+import { useContext, useEffect, useState } from "react";
+import axios from "axios";
+import { toast } from "react-toastify";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
-import { toast } from "react-toastify";
-import { useRef,useState } from "react";
-import axios from "axios";
 
-function chat({modelrequest}) {
-    const { isnewchat, setisnewchat, currentchat, setcurrnetchat, currentid, setcurrentid,
-        editidx, seteditidx, editmsg, seteditmsg,prompt, setprompt
+const API_URL = "https://backend-u54n.onrender.com";
+
+function Chat({ modelrequest, isGenerating, regenerateResponse }) {
+    const {
+        isnewchat,
+        currentchat,
+        setcurrnetchat,
+        currentid,
+        editidx,
+        seteditidx,
+        editmsg,
+        seteditmsg
     } = useContext(Mycontext);
 
-    const [textareavalue,settextareavalue]=useState("");
+    const [textareavalue, settextareavalue] = useState("");
 
     useEffect(() => {
-        if (currentchat.length > 0) {
-            const last = currentchat[currentchat.length - 1];
-            if (last.role === "user") {
-                const chat = document.querySelector(".chatwindow");
-                chat.scrollTo({
-                    top: chat.scrollHeight,
-                    behavior: "smooth"
-                });
-            }
+        const chatWindow = document.querySelector(".chatwindow");
+
+        if (chatWindow) {
+            chatWindow.scrollTo({
+                top: chatWindow.scrollHeight,
+                behavior: "smooth"
+            });
         }
     }, [currentchat]);
+
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.success("Copied to clipboard");
+        } catch (error) {
+            toast.error("Unable to copy");
+        }
+    }
 
     function editinput(idx, content) {
         seteditidx(idx);
         seteditmsg(content);
         settextareavalue(content);
     }
-    function canceledit(){
+
+    function canceledit() {
         seteditidx(null);
         seteditmsg("");
         settextareavalue("");
     }
-    function sendedit(){
-        console.log("currentid:", currentid);
-        axios.put(`https://backend-u54n.onrender.com/api/threads/${currentid}/edit`,{index:editidx},{ withCredentials: true })
-            .then((response)=>{
-                setcurrnetchat((prev)=>{
-                    return prev.filter((chat,idx)=>{
-                        if(idx<editidx){
-                            return chat;
-                        }
-                    })
-                })
-                const editedMessage = editmsg;
-                canceledit();
-                modelrequest(editedMessage);
-            })
-            .catch((error)=>{
-                toast.error(error.response?.data || "Something went wrong");
-            })
-    }
 
+    async function sendedit() {
+        if (!textareavalue.trim()) {
+            toast.error("Message cannot be empty");
+            return;
+        }
+
+        try {
+            await axios.put(
+                `${API_URL}/api/threads/${currentid}/edit`,
+                { index: editidx },
+                { withCredentials: true }
+            );
+
+            setcurrnetchat(prev =>
+                prev.filter((chat, idx) => idx < editidx)
+            );
+
+            const editedMessage = textareavalue.trim();
+
+            canceledit();
+
+            modelrequest(editedMessage);
+        } catch (error) {
+            toast.error(
+                error.response?.data || "Something went wrong"
+            );
+        }
+    }
 
     return (
         <div className="chat">
-            {isnewchat && <h2 className="chat-heading">Where should we begin?</h2>}
-            {
-                currentchat.map((chat, idx) => {
-                    if(chat.role === "user"){
-                        return (
-                            idx===editidx
-                            ?
-                            <div className="editcontainer">
-                                <textarea key={idx} value={textareavalue} onChange={(e)=>{settextareavalue(e.target.value);seteditmsg(e.target.value);}}autoFocus/>
+            {isnewchat && (
+                <h2 className="chat-heading">
+                    Where should we begin?
+                </h2>
+            )}
+
+            {currentchat.map((chat, idx) => {
+                if (chat.role === "user") {
+                    return (
+                        idx === editidx ? (
+                            <div className="editcontainer" key={idx}>
+                                <textarea
+                                    value={textareavalue}
+                                    onChange={e => {
+                                        settextareavalue(e.target.value);
+                                        seteditmsg(e.target.value);
+                                    }}
+                                    autoFocus
+                                />
+
                                 <div className="editbuttons">
-                                    <button className="cancel " onClick={canceledit}>cancel</button>
-                                    <button className="send " onClick={sendedit}>send</button>
+                                    <button
+                                        className="cancel"
+                                        onClick={canceledit}
+                                    >
+                                        Cancel
+                                    </button>
+
+                                    <button
+                                        className="send"
+                                        onClick={sendedit}
+                                    >
+                                        Send
+                                    </button>
                                 </div>
                             </div>
-                            :
+                        ) : (
                             <div className="userdiv" key={idx}>
-                                <span className="userresponse">{chat.content}</span>
-                                <div className="editchat"><button onClick={()=>editinput(idx,chat.content)}><i class="fa-solid fa-pen"></i></button></div>
+                                <span className="userresponse">
+                                    {chat.content}
+                                </span>
+
+                                <div className="editchat">
+                                    <button
+                                        disabled={isGenerating}
+                                        onClick={() => editinput(idx, chat.content)}
+                                        title="Edit message"
+                                    >
+                                        <i className="fa-solid fa-pen"></i>
+                                    </button>
+                                </div>
                             </div>
-                        );
-                    }
-                    return (
-                        <div className="gptduiv" key={idx} >
-                            <ReactMarkdown rehypePlugins={rehypeHighlight}>{chat.content}</ReactMarkdown>
-                        </div>
+                        )
                     );
-                })
-            }
+                }
+
+                const isLastAssistant =
+                    idx === currentchat.length - 1;
+
+                return (
+                    <div className="gptduiv" key={idx}>
+                        <ReactMarkdown
+                            rehypePlugins={[rehypeHighlight]}
+                            components={{
+                                pre({ children, ...props }) {
+                                    return (
+                                        <div className="code-container">
+                                            <button
+                                                className="copy-code-btn"
+                                                onClick={() => {
+                                                    const codeElement =
+                                                        children?.props?.children;
+
+                                                    copyText(
+                                                        typeof codeElement === "string"
+                                                            ? codeElement
+                                                            : String(codeElement ?? "")
+                                                    );
+                                                }}
+                                                title="Copy code"
+                                            >
+                                                <i className="fa-regular fa-copy"></i>
+                                                Copy
+                                            </button>
+
+                                            <pre {...props}>
+                                                {children}
+                                            </pre>
+                                        </div>
+                                    );
+                                }
+                            }}
+                        >
+                            {chat.content}
+                        </ReactMarkdown>
+
+                        {chat.content && (
+                            <div className="assistant-actions">
+                                <button
+                                    onClick={() => copyText(chat.content)}
+                                    title="Copy response"
+                                >
+                                    <i className="fa-regular fa-copy"></i>
+                                </button>
+
+                                {isLastAssistant && !isGenerating && (
+                                    <button
+                                        onClick={regenerateResponse}
+                                        title="Regenerate response"
+                                    >
+                                        <i className="fa-solid fa-rotate-right"></i>
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {isLastAssistant && isGenerating && (
+                            <span className="streaming-indicator">
+                                <span></span>
+                                Generating...
+                            </span>
+                        )}
+                    </div>
+                );
+            })}
         </div>
     );
 }
 
-export default chat;
+export default Chat;

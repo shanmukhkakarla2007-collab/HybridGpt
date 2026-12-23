@@ -92,3 +92,85 @@ textarea:focus{
     border-radius: 1rem;
     font-weight: 500;
 }
+
+.assistant-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.assistant-actions button,
+.copy-code-btn {
+    border: none;
+    background: transparent;
+    color: #888;
+    cursor: pointer;
+    padding: 6px 9px;
+    border-radius: 6px;
+    transition: background 0.2s, color 0.2s;
+}
+
+.assistant-actions button:hover,
+.copy-code-btn:hover {
+    background: #333;
+    color: white;
+}
+
+.code-container {
+    position: relative;
+    margin: 12px 0;
+}
+
+.code-container pre {
+    padding-top: 42px;
+    overflow-x: auto;
+    border-radius: 8px;
+}
+
+.copy-code-btn {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #303030;
+    color: white;
+}
+
+.streaming-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #999;
+    font-size: 12px;
+    margin-top: 8px;
+}
+
+.streaming-indicator span {
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
+    background: #72b18f;
+    animation: streamingPulse 1s infinite alternate;
+}
+
+@keyframes streamingPulse {
+    from {
+        opacity: 0.3;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.stopbtn {
+    background: #b33a3a;
+    color: white;
+}
+
+.stopbtn:hover {
+    background: #922d2d;
+}
