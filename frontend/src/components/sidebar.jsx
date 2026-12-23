@@ -335,7 +335,8 @@ function Sidebar() {
                     <button type="button" onClick={newchat}>
                         <h5 className="name">ChatGPT</h5>
                     </button>
-                    <div className="conversation-search">
+                </div>
+                <div className="conversation-search">
                         <i className="fa-solid fa-magnifying-glass"></i>
 
                         <input
@@ -355,7 +356,6 @@ function Sidebar() {
                             </button>
                         )}
                     </div>
-                </div>
                 <button
                     type="button"
                     className="btn new-chat"

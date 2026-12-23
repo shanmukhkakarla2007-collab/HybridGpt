@@ -120,6 +120,117 @@ app.delete("/api/threads/:threadid", logincheck, wrapasync(async (req, res, next
     }
     res.json(deletedthread);
 }))
+app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res) => {
+        const { message, threadid } = req.body;
+
+        let thread = await threads.findOne({
+            threadid,
+            user: req.user.id
+        });
+
+        if (!thread) {
+            thread = new threads({
+                threadid,
+                title: message,
+                messages: [],
+                user: req.user.id
+            });
+        }
+
+        // Add the new user message to the conversation.
+        thread.messages.push({
+            role: "user",
+            content: message
+        });
+
+        const messages = thread.messages.map((chat) => ({
+            role: chat.role,
+            content: chat.content
+        }));
+
+        const controller = new AbortController();
+
+        let completed = false;
+        let assistantResponse = "";
+
+        // If the browser disconnects, cancel the upstream AI request.
+        res.on("close", () => {
+            if (!completed) {
+                controller.abort();
+            }
+        });
+
+        // SSE response headers.
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+
+        res.flushHeaders?.();
+
+        const sendEvent = (data) => {
+            if (!res.destroyed && !res.writableEnded) {
+                res.write(`data: ${JSON.stringify(data)}\n\n`);
+            }
+        };
+
+        try {
+            for await (const chunk of gptmodel.stream(
+                messages,
+                controller.signal
+            )) {
+                assistantResponse += chunk;
+
+                sendEvent({
+                    type: "delta",
+                    content: chunk
+                });
+            }
+
+            completed = true;
+
+            if (assistantResponse) {
+                thread.messages.push({
+                    role: "assistant",
+                    content: assistantResponse
+                });
+            }
+
+            thread.updatedat = new Date();
+            await thread.save();
+
+            sendEvent({ type: "done" });
+
+            res.end();
+        } catch (error) {
+            // Save any generated partial response when generation is stopped.
+            if (assistantResponse) {
+                thread.messages.push({
+                    role: "assistant",
+                    content: assistantResponse
+                });
+            }
+
+            thread.updatedat = new Date();
+            await thread.save();
+
+            if (error.name !== "AbortError") {
+                console.error("Streaming error:", error);
+
+                sendEvent({
+                    type: "error",
+                    message: "AI response generation failed"
+                });
+            }
+
+            completed = true;
+
+            if (!res.destroyed && !res.writableEnded) {
+                res.end();
+            }
+        }
+    })
+);
 app.post("/api/chat", logincheck, chatvalidation, wrapasync(async (req, res, next) => {
     const { message, threadid } = req.body;
     let findthread = await threads.findOne({ threadid: threadid, user: req.user.id });
