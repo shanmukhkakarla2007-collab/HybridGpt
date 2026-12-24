@@ -49,7 +49,7 @@
     padding: 0.7rem 6rem 0.7rem 4rem;
     box-sizing: border-box;
     border-radius: 50px;
-    border: none;
+    border: 1px solid transparent;
     background-color: #262626;
     color: rgba(255, 255, 255, 0.82);
     font-size: 1rem;
@@ -57,42 +57,91 @@
 
 .input input:focus {
     outline: none;
-    border: none;
+    border-color: #444;
 }
 
+/* File upload button */
+
 .fileuploadbtn {
-    position: relative;
-    left: 3rem;
+    position: absolute;
+    left: 20%;
+    transform: translateX(12px);
     background-color: #262626;
     z-index: 2;
     border: none;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
 }
 
 .fileupload {
     color: rgba(255, 255, 255, 0.82);
 }
 
+/* Submit buttons container */
+
+.input .submit {
+    position: absolute;
+    right: 20%;
+    transform: translateX(-12px);
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+/* Microphone button */
+
 .vocalbtn {
-    position: relative;
-    right: 5rem;
-    background-color: #262626;
-    z-index: 2;
+    position: static;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background-color: transparent;
     border: none;
+    border-radius: 50%;
     cursor: pointer;
+    padding: 0;
+
+    transition: background 0.2s ease;
+}
+
+.vocalbtn:hover {
+    background-color: #383838;
 }
 
 .vocal {
     color: rgba(255, 255, 255, 0.82);
+    font-size: 1rem;
 }
 
+/* Send button */
+
 .sendbtn {
-    position: relative;
-    right: 4rem;
-    background-color: #262626;
-    z-index: 2;
+    position: static;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background-color: transparent;
     border: none;
+    border-radius: 50%;
     cursor: pointer;
+    padding: 0;
+
+    transition: background 0.2s ease;
+}
+
+.sendbtn:hover {
+    background-color: #383838;
 }
 
 .send {
@@ -100,32 +149,45 @@
     font-size: 0.9rem;
 }
 
-/* Stop generation */
+/* Stop generation button */
 
 .stopbtn {
-    position: relative;
-    right: 4rem;
+    position: static;
+
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
-    background: #b33a3a;
+
+    padding: 0;
+    margin: 0;
+
+    background-color: #d14343;
     color: white;
+
     border: none;
     border-radius: 50%;
+
     cursor: pointer;
-    transition: background 0.2s ease, transform 0.2s ease;
+    z-index: 3;
+
+    transition: background-color 0.2s ease,
+                transform 0.2s ease;
 }
 
 .stopbtn:hover {
-    background: #922d2d;
+    background-color: #b83232;
     transform: scale(1.05);
 }
 
 .stopbtn i {
     color: white;
-    font-size: 0.85rem;
+    font-size: 13px;
+    line-height: 1;
+    margin: 0;
 }
 
 /* Disabled controls */
@@ -158,19 +220,69 @@
     .input input {
         width: 100%;
         padding-left: 3.5rem;
-        padding-right: 5rem;
+        padding-right: 6rem;
     }
 
     .fileuploadbtn {
-        left: 2.5rem;
+        left: 10px;
+        transform: none;
     }
 
-    .vocalbtn {
-        right: 4rem;
+    .input .submit {
+        right: 10px;
+        transform: none;
+        gap: 6px;
     }
+}
 
-    .sendbtn,
-    .stopbtn {
-        right: 3rem;
+/* Uploaded document indicator */
+
+.uploaded-document {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 20%;
+
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    max-width: 260px;
+    padding: 9px 13px;
+
+    background: #202024;
+    color: #e5e5e5;
+
+    border: 1px solid #38383e;
+    border-radius: 10px;
+
+    font-size: 0.82rem;
+    z-index: 5;
+}
+
+.uploaded-document span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 190px;
+}
+
+.uploaded-document .fa-file-lines {
+    color: #8b9fe8;
+}
+
+.uploaded-document .fa-check-circle {
+    color: #72b18f;
+}
+
+.fileuploadbtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+    .uploaded-document {
+        left: 10px;
+        bottom: calc(100% + 10px);
+        max-width: 230px;
     }
 }

@@ -28,6 +28,10 @@ function Chatwindow() {
     const abortControllerRef = useRef(null);
 
     const [isGenerating, setIsGenerating] = useState(false);
+    const fileInputRef = useRef(null);
+
+    const [isUploading, setIsUploading] = useState(false);
+    const [uploadedDocument, setUploadedDocument] = useState(null);
 
     // Read Server-Sent Events from the backend.
     async function readStream(response, onDelta) {
@@ -105,6 +109,66 @@ function Chatwindow() {
         } catch (error) {
             console.error("Thread refresh error:", error);
             toast.error("Could not refresh the conversation list");
+        }
+    }
+
+    async function uploadDocument(event) {
+        const file = event.target.files?.[0];
+
+        if (!file) return;
+
+        const allowedExtensions = [".pdf", ".txt", ".docx"];
+        const extension = file.name
+            .slice(file.name.lastIndexOf("."))
+            .toLowerCase();
+
+        if (!allowedExtensions.includes(extension)) {
+            toast.error("Only PDF, TXT and DOCX files are allowed.");
+            event.target.value = "";
+            return;
+        }
+
+        if (file.size > 10 * 1024 * 1024) {
+            toast.error("File size must be less than 10 MB.");
+            event.target.value = "";
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("document", file);
+
+        try {
+            setIsUploading(true);
+
+            const response = await fetch(
+                `${API_URL}/api/documents/upload`,
+                {
+                    method: "POST",
+                    credentials: "include",
+                    body: formData
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Document upload failed."
+                );
+            }
+
+            setUploadedDocument(data.document);
+
+            toast.success("Document uploaded successfully!");
+
+            console.log("Uploaded document:", data.document);
+
+        } catch (error) {
+            console.error("Document upload error:", error);
+            toast.error(error.message || "Document upload failed.");
+        } finally {
+            setIsUploading(false);
+            event.target.value = "";
         }
     }
 
@@ -339,20 +403,29 @@ function Chatwindow() {
 
     return (
         <div className="chatwindow">
-            <Chat
-                modelrequest={modelrequest}
-                isGenerating={isGenerating}
-                regenerateResponse={regenerateResponse}
-            />
+            <Chat modelrequest={modelrequest} isGenerating={isGenerating} regenerateResponse={regenerateResponse} />
 
-            <div
-                className="input"
-                style={{
-                    bottom: isnewchat ? "20rem" : "1.5rem"
-                }}
-            >
-                <button className="fileuploadbtn">
-                    <i className="fa-solid fa-plus fileupload"></i>
+            <div className="input" style={{ bottom: isnewchat ? "20rem" : "1.5rem" }}>
+                <input
+                    type="file"
+                    ref={fileInputRef}
+                    accept=".pdf,.txt,.docx"
+                    hidden
+                    onChange={uploadDocument}
+                />
+
+                <button
+                    className="fileuploadbtn"
+                    type="button"
+                    disabled={isUploading || isGenerating}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Upload PDF, TXT or DOCX"
+                >
+                    {isUploading ? (
+                        <i className="fa-solid fa-spinner fa-spin fileupload"></i>
+                    ) : (
+                        <i className="fa-solid fa-plus fileupload"></i>
+                    )}
                 </button>
 
                 <input
@@ -372,7 +445,17 @@ function Chatwindow() {
                         }
                     }}
                 />
+                {uploadedDocument && (
+                    <div className="uploaded-document">
+                        <i className="fa-solid fa-file-lines"></i>
 
+                        <span title={uploadedDocument.filename}>
+                            {uploadedDocument.filename}
+                        </span>
+
+                        <i className="fa-solid fa-check-circle"></i>
+                    </div>
+                )}
                 <div className="submit">
                     <button
                         className="vocalbtn"

@@ -54,7 +54,7 @@ const allowedTypes = {
 
 const storage = multer.memoryStorage();
 
-const upload = multer({
+const documentupload = multer({
     storage,
 
     limits: {
@@ -83,5 +83,5 @@ const upload = multer({
     }
 });
 
-module.exports = { logincheck, signupvalidation, loginvalidation, chatvalidation,upload}
+module.exports = { logincheck, signupvalidation, loginvalidation, chatvalidation,documentupload}
 

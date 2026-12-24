@@ -14,7 +14,7 @@ const { token } = require("./token.js");
 const cookieParser = require("cookie-parser");
 const bcrypt = require("bcrypt");
 const Joi = require("joi");
-const { logincheck, signupvalidation, loginvalidation, chatvalidation ,upload} = require("./middlewares.js");
+const { logincheck, signupvalidation, loginvalidation, chatvalidation ,documentupload} = require("./middlewares.js");
 const expresserror = require("./expresserror.js");
 const wrapasync = require("./wrapasync.js");
 const multer = require("multer");
@@ -502,7 +502,7 @@ function validateFileContent(file) {
 }
 // Handle Multer errors without passing them to the generic error handler.
 function handleDocumentUpload(req, res, next) {
-    upload.single("document")(req, res, (error) => {
+    documentupload.single("document")(req, res, (error) => {
         if (error) {
             return res.status(400).json({
                 success: false,
