@@ -51,4 +51,7 @@ const documentschema = new mongoose.Schema({
     }
 });
 
-module.exports = mongoose.model("documents", documentschema);
+module.exports = mongoose.model(
+    "documents",
+    documentschema
+);

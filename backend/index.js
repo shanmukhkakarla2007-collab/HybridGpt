@@ -4,24 +4,39 @@ if (process.env.NODE_ENV !== "production") {
 const express = require("express");
 const app = express();
 const port = 8000;
-const mongoose = require('mongoose');
+
+const mongoose = require("mongoose");
+
 const threads = require("./models/threads.js");
 const users = require("./models/users.js");
-const documents = require("./models/documents");
-const gptmodel = require('./utils/gptmodel.js');
+const Document = require("./models/documents.js");
+
+const gptmodel = require("./utils/gptmodel.js");
+
 const cors = require("cors");
 const { token } = require("./token.js");
 const cookieParser = require("cookie-parser");
 const bcrypt = require("bcrypt");
 const Joi = require("joi");
-const { logincheck, signupvalidation, loginvalidation, chatvalidation ,documentupload} = require("./middlewares.js");
+
+const {
+    logincheck,
+    signupvalidation,
+    loginvalidation,
+    chatvalidation
+} = require("./middlewares.js");
+
 const expresserror = require("./expresserror.js");
 const wrapasync = require("./wrapasync.js");
+
 const multer = require("multer");
 const upload = multer({
     storage: multer.memoryStorage()
 });
+
+const documentUpload = require("./documentupload.js");
 const path = require("path");
+
 
 
 app.use(cookieParser());
@@ -444,8 +459,21 @@ app.put("/api/threads/:threadid/edit", logincheck, wrapasync(async (req, res, ne
 }))
 
 // Upload file buffer to MongoDB Atlas GridFS
+
+/* =========================================
+   DOCUMENT UPLOAD - RAG PHASE 1
+========================================= */
+
+// Upload file buffer to MongoDB Atlas GridFS
 function uploadToGridFS(file, userId) {
     return new Promise((resolve, reject) => {
+
+        if (!mongoose.connection.db) {
+            return reject(
+                new Error("MongoDB connection is not ready.")
+            );
+        }
+
         const bucket = new mongoose.mongo.GridFSBucket(
             mongoose.connection.db,
             {
@@ -464,18 +492,23 @@ function uploadToGridFS(file, userId) {
             }
         );
 
-        uploadStream.on("finish", () => {
+        uploadStream.once("finish", () => {
             resolve(uploadStream.id);
         });
 
-        uploadStream.on("error", reject);
+        uploadStream.once("error", reject);
 
         uploadStream.end(file.buffer);
     });
 }
-// Validate the actual file contents
+
+
+// Validate file signatures
 function validateFileContent(file) {
-    const extension = path.extname(file.originalname).toLowerCase();
+    const extension = path.extname(
+        file.originalname
+    ).toLowerCase();
+
     const buffer = file.buffer;
 
     if (extension === ".pdf") {
@@ -483,7 +516,6 @@ function validateFileContent(file) {
     }
 
     if (extension === ".docx") {
-        // DOCX is a ZIP-based Office document.
         return (
             buffer.length >= 4 &&
             buffer[0] === 0x50 &&
@@ -494,27 +526,39 @@ function validateFileContent(file) {
     }
 
     if (extension === ".txt") {
-        // Reject files containing binary null bytes.
         return !buffer.includes(0);
     }
 
     return false;
 }
-// Handle Multer errors without passing them to the generic error handler.
-function handleDocumentUpload(req, res, next) {
-    documentupload.single("document")(req, res, (error) => {
-        if (error) {
-            return res.status(400).json({
-                success: false,
-                message: error.message
-            });
-        }
 
-        next();
-    });
+
+// Handle Multer errors
+function handleDocumentUpload(req, res, next) {
+    documentUpload.single("document")(
+        req,
+        res,
+        (error) => {
+
+            if (error) {
+                return res.status(400).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
+            next();
+        }
+    );
 }
+
+
 // Upload document API
-app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async (req, res) => {
+app.post(
+    "/api/documents/upload",
+    logincheck,
+    handleDocumentUpload,
+    wrapasync(async (req, res) => {
 
         if (!req.file) {
             return res.status(400).json({
@@ -523,36 +567,41 @@ app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async
             });
         }
 
-        // Validate file signature/content.
         if (!validateFileContent(req.file)) {
             return res.status(400).json({
                 success: false,
-                message: "The uploaded file is invalid or corrupted."
+                message: "Invalid or corrupted document."
             });
         }
 
-        // Store the original file in GridFS.
-        const fileid = await uploadToGridFS(
-            req.file,
-            req.user.id
-        );
+        let fileid = null;
 
         try {
-            // Save document metadata.
+
+            // 1. Upload original file to GridFS
+            fileid = await uploadToGridFS(
+                req.file,
+                req.user.id
+            );
+
+            // 2. Save document metadata
             const document = new Document({
                 user: req.user.id,
                 originalname: req.file.originalname,
                 filename: req.file.originalname,
                 mimetype: req.file.mimetype,
                 size: req.file.size,
-                fileid
+                fileid: fileid,
+                status: "uploaded"
             });
 
             await document.save();
 
+            // 3. Send success response
             return res.status(201).json({
                 success: true,
                 message: "Document uploaded successfully.",
+
                 document: {
                     id: document._id,
                     filename: document.originalname,
@@ -564,15 +613,28 @@ app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async
             });
 
         } catch (error) {
-            // Avoid leaving an orphaned file in GridFS.
-            const bucket = new mongoose.mongo.GridFSBucket(
-                mongoose.connection.db,
-                { bucketName: "ragfiles" }
-            );
 
-            await bucket.delete(fileid).catch(deleteError => {
-                console.error("GridFS cleanup failed:", deleteError);
-            });
+            console.error("Document upload error:", error);
+
+            // Remove GridFS file if metadata saving failed
+            if (fileid) {
+                try {
+                    const bucket = new mongoose.mongo.GridFSBucket(
+                        mongoose.connection.db,
+                        {
+                            bucketName: "ragfiles"
+                        }
+                    );
+
+                    await bucket.delete(fileid);
+
+                } catch (deleteError) {
+                    console.error(
+                        "GridFS cleanup error:",
+                        deleteError
+                    );
+                }
+            }
 
             throw error;
         }
