@@ -1,15 +1,23 @@
+
 const mongoose = require("mongoose");
 
-const chunkschema = new mongoose.Schema({
+const documentchunkschema = new mongoose.Schema({
     document: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "documents",
-        required: true
+        required: true,
+        index: true
     },
 
     user: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "users",
+        required: true,
+        index: true
+    },
+
+    chunkindex: {
+        type: Number,
         required: true
     },
 
@@ -18,14 +26,33 @@ const chunkschema = new mongoose.Schema({
         required: true
     },
 
-    embedding: {
-        type: [Number],
-        required: true
+    page: {
+        type: Number,
+        default: null
     },
 
-    chunkindex: Number,
+    startchar: {
+        type: Number,
+        default: 0
+    },
 
-    page: Number
+    endchar: {
+        type: Number,
+        default: 0
+    },
+
+    createdat: {
+        type: Date,
+        default: Date.now
+    }
 });
 
-module.exports = mongoose.model("documentchunks",chunkschema);
+documentchunkschema.index(
+    { document: 1, chunkindex: 1 },
+    { unique: true }
+);
+
+module.exports = mongoose.model(
+    "documentchunks",
+    documentchunkschema
+);

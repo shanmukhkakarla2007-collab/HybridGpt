@@ -48,6 +48,21 @@ const documentschema = new mongoose.Schema({
     createdat: {
         type: Date,
         default: Date.now
+    },
+    
+    extractedtext: {
+        type: String,
+        default: ""
+    },
+
+    totalpages: {
+        type: Number,
+        default: 0
+    },
+
+    processedat: {
+        type: Date,
+        default: null
     }
 });
 

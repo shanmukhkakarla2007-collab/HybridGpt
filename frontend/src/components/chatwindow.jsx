@@ -159,7 +159,29 @@ function Chatwindow() {
 
             setUploadedDocument(data.document);
 
-            toast.success("Document uploaded successfully!");
+            toast.success("Document uploaded. Extracting text...");
+
+            const processResponse = await fetch(
+                `${API_URL}/api/documents/${data.document.id}/process`,
+                {
+                    method: "POST",
+                    credentials: "include"
+                }
+            );
+
+            const processData = await processResponse.json();
+
+            if (!processResponse.ok) {
+                throw new Error(
+                    processData.message || "Document processing failed."
+                );
+            }
+
+            setUploadedDocument(processData.document);
+
+            toast.success(
+                `Document processed! ${processData.document.totalchunks} chunks created.`
+            );
 
             console.log("Uploaded document:", data.document);
 

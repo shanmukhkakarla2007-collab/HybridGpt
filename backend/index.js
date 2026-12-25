@@ -4,38 +4,26 @@ if (process.env.NODE_ENV !== "production") {
 const express = require("express");
 const app = express();
 const port = 8000;
-
 const mongoose = require("mongoose");
-
 const threads = require("./models/threads.js");
 const users = require("./models/users.js");
 const Document = require("./models/documents.js");
-
 const gptmodel = require("./utils/gptmodel.js");
-
 const cors = require("cors");
 const { token } = require("./token.js");
 const cookieParser = require("cookie-parser");
 const bcrypt = require("bcrypt");
 const Joi = require("joi");
-
-const {
-    logincheck,
-    signupvalidation,
-    loginvalidation,
-    chatvalidation
-} = require("./middlewares.js");
-
+const {logincheck,signupvalidation,loginvalidation,chatvalidation,uploadToGridFS,validateFileContent,handleDocumentUpload} = require("./middlewares.js");
 const expresserror = require("./expresserror.js");
 const wrapasync = require("./wrapasync.js");
-
 const multer = require("multer");
-const upload = multer({
-    storage: multer.memoryStorage()
-});
-
+const upload = multer({storage: multer.memoryStorage()});
 const documentUpload = require("./documentupload.js");
 const path = require("path");
+const DocumentChunk = require("./models/documentchunks");
+const extractDocument = require("./utils/documentextractor");
+const { createDocumentChunks } = require("./utils/documentchunker");
 
 
 
@@ -457,121 +445,14 @@ app.put("/api/threads/:threadid/edit", logincheck, wrapasync(async (req, res, ne
     await thread.save();
     res.json(thread);
 }))
-
-// Upload file buffer to MongoDB Atlas GridFS
-
-/* =========================================
-   DOCUMENT UPLOAD - RAG PHASE 1
-========================================= */
-
-// Upload file buffer to MongoDB Atlas GridFS
-function uploadToGridFS(file, userId) {
-    return new Promise((resolve, reject) => {
-
-        if (!mongoose.connection.db) {
-            return reject(
-                new Error("MongoDB connection is not ready.")
-            );
-        }
-
-        const bucket = new mongoose.mongo.GridFSBucket(
-            mongoose.connection.db,
-            {
-                bucketName: "ragfiles"
-            }
-        );
-
-        const uploadStream = bucket.openUploadStream(
-            file.originalname,
-            {
-                contentType: file.mimetype,
-                metadata: {
-                    userId: userId.toString(),
-                    originalname: file.originalname
-                }
-            }
-        );
-
-        uploadStream.once("finish", () => {
-            resolve(uploadStream.id);
-        });
-
-        uploadStream.once("error", reject);
-
-        uploadStream.end(file.buffer);
-    });
-}
-
-
-// Validate file signatures
-function validateFileContent(file) {
-    const extension = path.extname(
-        file.originalname
-    ).toLowerCase();
-
-    const buffer = file.buffer;
-
-    if (extension === ".pdf") {
-        return buffer.subarray(0, 5).toString() === "%PDF-";
-    }
-
-    if (extension === ".docx") {
-        return (
-            buffer.length >= 4 &&
-            buffer[0] === 0x50 &&
-            buffer[1] === 0x4b &&
-            buffer[2] === 0x03 &&
-            buffer[3] === 0x04
-        );
-    }
-
-    if (extension === ".txt") {
-        return !buffer.includes(0);
-    }
-
-    return false;
-}
-
-
-// Handle Multer errors
-function handleDocumentUpload(req, res, next) {
-    documentUpload.single("document")(
-        req,
-        res,
-        (error) => {
-
-            if (error) {
-                return res.status(400).json({
-                    success: false,
-                    message: error.message
-                });
-            }
-
-            next();
-        }
-    );
-}
-
-
-// Upload document API
-app.post(
-    "/api/documents/upload",
-    logincheck,
-    handleDocumentUpload,
-    wrapasync(async (req, res) => {
+app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async (req, res) => {
 
         if (!req.file) {
-            return res.status(400).json({
-                success: false,
-                message: "Please select a document."
-            });
+            return res.status(400).json({success: false,message: "Please select a document."});
         }
 
         if (!validateFileContent(req.file)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid or corrupted document."
-            });
+            return res.status(400).json({success: false,message: "Invalid or corrupted document."});
         }
 
         let fileid = null;
@@ -579,10 +460,7 @@ app.post(
         try {
 
             // 1. Upload original file to GridFS
-            fileid = await uploadToGridFS(
-                req.file,
-                req.user.id
-            );
+            fileid = await uploadToGridFS(req.file,req.user.id);
 
             // 2. Save document metadata
             const document = new Document({
@@ -637,6 +515,160 @@ app.post(
             }
 
             throw error;
+        }
+    })
+);
+
+/* =========================================
+   DOCUMENT EXTRACTION AND CHUNKING
+========================================= */
+
+function downloadFromGridFS(fileid) {
+    return new Promise((resolve, reject) => {
+        const bucket = new mongoose.mongo.GridFSBucket(
+            mongoose.connection.db,
+            {
+                bucketName: "ragfiles"
+            }
+        );
+
+        const chunks = [];
+
+        const downloadStream = bucket.openDownloadStream(fileid);
+
+        downloadStream.on("data", (chunk) => {
+            chunks.push(chunk);
+        });
+
+        downloadStream.on("error", reject);
+
+        downloadStream.on("end", () => {
+            resolve(Buffer.concat(chunks));
+        });
+    });
+}
+
+app.post(
+    "/api/documents/:documentId/process",
+    logincheck,
+    wrapasync(async (req, res) => {
+
+        const { documentId } = req.params;
+
+        if (!mongoose.isValidObjectId(documentId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document ID."
+            });
+        }
+
+        // Find only documents belonging to the logged-in user.
+        const document = await Document.findOne({
+            _id: documentId,
+            user: req.user.id
+        });
+
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: "Document not found."
+            });
+        }
+
+        if (document.status === "processing") {
+            return res.status(409).json({
+                success: false,
+                message: "Document is already being processed."
+            });
+        }
+
+        document.status = "processing";
+        await document.save();
+
+        try {
+
+            // 1. Retrieve original file from GridFS.
+            const fileBuffer = await downloadFromGridFS(
+                document.fileid
+            );
+
+            // 2. Extract text.
+            const extracted = await extractDocument(
+                fileBuffer,
+                document.originalname
+            );
+
+            if (!extracted.text || !extracted.text.trim()) {
+                throw new Error(
+                    "No readable text found in this document."
+                );
+            }
+
+            // 3. Create overlapping chunks.
+            const chunks = createDocumentChunks(
+                extracted.text,
+                1000,
+                150
+            );
+
+            if (chunks.length === 0) {
+                throw new Error(
+                    "Could not create text chunks from this document."
+                );
+            }
+
+            // 4. Remove old chunks if this document is reprocessed.
+            await DocumentChunk.deleteMany({
+                document: document._id,
+                user: req.user.id
+            });
+
+            // 5. Save chunks in MongoDB.
+            const chunkDocuments = chunks.map((chunk, index) => ({
+                document: document._id,
+                user: req.user.id,
+                chunkindex: index,
+                content: chunk.content,
+                page: chunk.page,
+                startchar: chunk.startchar,
+                endchar: chunk.endchar
+            }));
+
+            await DocumentChunk.insertMany(chunkDocuments);
+
+            // 6. Update document status.
+            document.status = "completed";
+            document.totalchunks = chunks.length;
+            document.totalpages = extracted.totalpages;
+            document.processedat = new Date();
+
+            await document.save();
+
+            return res.status(200).json({
+                success: true,
+                message: "Document processed successfully.",
+
+                document: {
+                    id: document._id,
+                    filename: document.originalname,
+                    status: document.status,
+                    totalpages: document.totalpages,
+                    totalchunks: document.totalchunks
+                }
+            });
+
+        } catch (error) {
+
+            console.error("Document processing error:", error);
+
+            document.status = "failed";
+            await document.save();
+
+            return res.status(500).json({
+                success: false,
+                message: error.message ||
+                    "Document processing failed."
+            });
         }
     })
 );
