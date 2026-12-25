@@ -14,7 +14,7 @@ const { token } = require("./token.js");
 const cookieParser = require("cookie-parser");
 const bcrypt = require("bcrypt");
 const Joi = require("joi");
-const {logincheck,signupvalidation,loginvalidation,chatvalidation,uploadToGridFS,validateFileContent,handleDocumentUpload} = require("./middlewares.js");
+const {logincheck,signupvalidation,loginvalidation,chatvalidation} = require("./middlewares.js");
 const expresserror = require("./expresserror.js");
 const wrapasync = require("./wrapasync.js");
 const multer = require("multer");
@@ -445,6 +445,86 @@ app.put("/api/threads/:threadid/edit", logincheck, wrapasync(async (req, res, ne
     await thread.save();
     res.json(thread);
 }))
+function uploadToGridFS(file, userId) {
+    return new Promise((resolve, reject) => {
+
+        if (!mongoose.connection.db) {
+            return reject(
+                new Error("MongoDB connection is not ready.")
+            );
+        }
+
+        const bucket = new mongoose.mongo.GridFSBucket(
+            mongoose.connection.db,
+            {
+                bucketName: "ragfiles"
+            }
+        );
+
+        const uploadStream = bucket.openUploadStream(
+            file.originalname,
+            {
+                contentType: file.mimetype,
+                metadata: {
+                    userId: userId.toString(),
+                    originalname: file.originalname
+                }
+            }
+        );
+
+        uploadStream.once("finish", () => {
+            resolve(uploadStream.id);
+        });
+
+        uploadStream.once("error", reject);
+
+        uploadStream.end(file.buffer);
+    });
+}
+function validateFileContent(file) {
+    const extension = path.extname(
+        file.originalname
+    ).toLowerCase();
+
+    const buffer = file.buffer;
+
+    if (extension === ".pdf") {
+        return buffer.subarray(0, 5).toString() === "%PDF-";
+    }
+
+    if (extension === ".docx") {
+        return (
+            buffer.length >= 4 &&
+            buffer[0] === 0x50 &&
+            buffer[1] === 0x4b &&
+            buffer[2] === 0x03 &&
+            buffer[3] === 0x04
+        );
+    }
+
+    if (extension === ".txt") {
+        return !buffer.includes(0);
+    }
+
+    return false;
+}
+function handleDocumentUpload(req, res, next) {
+    documentUpload.single("document")(
+        req,
+        res,
+        (error) => {
+
+            if (error) {
+                return res.status(400).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
+            next();
+        }
+    );
+}
 app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async (req, res) => {
 
         if (!req.file) {
@@ -519,10 +599,6 @@ app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async
     })
 );
 
-/* =========================================
-   DOCUMENT EXTRACTION AND CHUNKING
-========================================= */
-
 function downloadFromGridFS(fileid) {
     return new Promise((resolve, reject) => {
         const bucket = new mongoose.mongo.GridFSBucket(
@@ -547,7 +623,6 @@ function downloadFromGridFS(fileid) {
         });
     });
 }
-
 app.post(
     "/api/documents/:documentId/process",
     logincheck,
