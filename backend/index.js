@@ -24,6 +24,7 @@ const path = require("path");
 const DocumentChunk = require("./models/documentchunks");
 const extractDocument = require("./utils/documentextractor");
 const { createDocumentChunks } = require("./utils/documentchunker");
+const { generateEmbeddings } = require("./utils/embedding");
 
 
 
@@ -599,8 +600,10 @@ app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async
     })
 );
 
+
 function downloadFromGridFS(fileid) {
     return new Promise((resolve, reject) => {
+
         const bucket = new mongoose.mongo.GridFSBucket(
             mongoose.connection.db,
             {
@@ -623,10 +626,7 @@ function downloadFromGridFS(fileid) {
         });
     });
 }
-app.post(
-    "/api/documents/:documentId/process",
-    logincheck,
-    wrapasync(async (req, res) => {
+app.post("/api/documents/:documentId/process",logincheck,wrapasync(async (req, res) => {
 
         const { documentId } = req.params;
 
@@ -637,7 +637,7 @@ app.post(
             });
         }
 
-        // Find only documents belonging to the logged-in user.
+        // 1. Find document belonging to logged-in user.
         const document = await Document.findOne({
             _id: documentId,
             user: req.user.id
@@ -662,12 +662,12 @@ app.post(
 
         try {
 
-            // 1. Retrieve original file from GridFS.
+            // 2. Download original file from GridFS.
             const fileBuffer = await downloadFromGridFS(
                 document.fileid
             );
 
-            // 2. Extract text.
+            // 3. Extract text from the document.
             const extracted = await extractDocument(
                 fileBuffer,
                 document.originalname
@@ -679,7 +679,7 @@ app.post(
                 );
             }
 
-            // 3. Create overlapping chunks.
+            // 4. Divide extracted text into overlapping chunks.
             const chunks = createDocumentChunks(
                 extracted.text,
                 1000,
@@ -692,26 +692,57 @@ app.post(
                 );
             }
 
-            // 4. Remove old chunks if this document is reprocessed.
+            // 5. Generate embeddings and prepare chunk documents.
+            const chunkDocuments = [];
+
+            const batchSize = 100;
+
+            for (
+                let i = 0;
+                i < chunks.length;
+                i += batchSize
+            ) {
+
+                const batch = chunks.slice(
+                    i,
+                    i + batchSize
+                );
+
+                // Extract text from current batch.
+                const texts = batch.map(
+                    chunk => chunk.content
+                );
+
+                // Generate embeddings using OpenAI.
+                const embeddings = await generateEmbeddings(texts);
+
+                // Associate every embedding with its original chunk.
+                batch.forEach((chunk, index) => {
+
+                    chunkDocuments.push({
+                        document: document._id,
+                        user: req.user.id,
+                        chunkindex: i + index,
+                        content: chunk.content,
+                        page: chunk.page,
+                        startchar: chunk.startchar,
+                        endchar: chunk.endchar,
+                        embedding: embeddings[index]
+                    });
+
+                });
+            }
+
+            // 6. Delete old chunks only after embeddings are generated.
             await DocumentChunk.deleteMany({
                 document: document._id,
                 user: req.user.id
             });
 
-            // 5. Save chunks in MongoDB.
-            const chunkDocuments = chunks.map((chunk, index) => ({
-                document: document._id,
-                user: req.user.id,
-                chunkindex: index,
-                content: chunk.content,
-                page: chunk.page,
-                startchar: chunk.startchar,
-                endchar: chunk.endchar
-            }));
-
+            // 7. Save chunks along with their embeddings.
             await DocumentChunk.insertMany(chunkDocuments);
 
-            // 6. Update document status.
+            // 8. Update document status.
             document.status = "completed";
             document.totalchunks = chunks.length;
             document.totalpages = extracted.totalpages;
@@ -721,7 +752,7 @@ app.post(
 
             return res.status(200).json({
                 success: true,
-                message: "Document processed successfully.",
+                message: "Document processed and embeddings generated successfully.",
 
                 document: {
                     id: document._id,
@@ -745,8 +776,10 @@ app.post(
                     "Document processing failed."
             });
         }
+
     })
 );
+
 
 
 

@@ -44,6 +44,10 @@ const documentchunkschema = new mongoose.Schema({
     createdat: {
         type: Date,
         default: Date.now
+    },
+    embedding: {
+        type: [Number],
+        default: []
     }
 });
 
