@@ -2,15 +2,20 @@
 import "../components_css/chat.css";
 import Mycontext from "../mycontext";
 import { useContext, useEffect, useState } from "react";
-import axios from "axios";
 import { toast } from "react-toastify";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
+import axios from "axios";
 
 const API_URL = "https://backend-u54n.onrender.com";
 
-function Chat({ modelrequest, isGenerating, regenerateResponse }) {
+function Chat({
+    modelrequest,
+    isGenerating,
+    regenerateResponse,
+    sources = []
+}) {
     const {
         isnewchat,
         currentchat,
@@ -78,15 +83,19 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
             canceledit();
 
             modelrequest(editedMessage);
+
         } catch (error) {
             toast.error(
-                error.response?.data || "Something went wrong"
+                error.response?.data?.message ||
+                error.response?.data ||
+                "Something went wrong"
             );
         }
     }
 
     return (
         <div className="chat">
+
             {isnewchat && (
                 <h2 className="chat-heading">
                     Where should we begin?
@@ -94,9 +103,11 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
             )}
 
             {currentchat.map((chat, idx) => {
+
                 if (chat.role === "user") {
                     return (
                         idx === editidx ? (
+
                             <div className="editcontainer" key={idx}>
                                 <textarea
                                     value={textareavalue}
@@ -123,7 +134,9 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                                     </button>
                                 </div>
                             </div>
+
                         ) : (
+
                             <div className="userdiv" key={idx}>
                                 <span className="userresponse">
                                     {chat.content}
@@ -132,7 +145,9 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                                 <div className="editchat">
                                     <button
                                         disabled={isGenerating}
-                                        onClick={() => editinput(idx, chat.content)}
+                                        onClick={() =>
+                                            editinput(idx, chat.content)
+                                        }
                                         title="Edit message"
                                     >
                                         <i className="fa-solid fa-pen"></i>
@@ -148,12 +163,14 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
 
                 return (
                     <div className="gptduiv" key={idx}>
+
                         <ReactMarkdown
                             rehypePlugins={[rehypeHighlight]}
                             components={{
                                 pre({ children, ...props }) {
                                     return (
                                         <div className="code-container">
+
                                             <button
                                                 className="copy-code-btn"
                                                 onClick={() => {
@@ -175,6 +192,7 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                                             <pre {...props}>
                                                 {children}
                                             </pre>
+
                                         </div>
                                     );
                                 }
@@ -183,8 +201,45 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                             {chat.content}
                         </ReactMarkdown>
 
+                        {/* RAG source references */}
+                        {isLastAssistant && sources.length > 0 && (
+                            <div className="rag-sources">
+
+                                <h4>
+                                    <i className="fa-solid fa-book-open"></i>
+                                    Sources
+                                </h4>
+
+                                {sources.map((source, index) => (
+                                    <div
+                                        className="rag-source-item"
+                                        key={source.chunk || index}
+                                    >
+                                        <span>
+                                            Source {index + 1}
+                                        </span>
+
+                                        {source.page != null && (
+                                            <span>
+                                                Page {source.page}
+                                            </span>
+                                        )}
+
+                                        {Number.isFinite(Number(source.score)) && (
+                                            <span className="source-score">
+                                                Similarity:{" "}
+                                                {Number(source.score).toFixed(3)}
+                                            </span>
+                                        )}
+                                    </div>
+                                ))}
+
+                            </div>
+                        )}
+
                         {chat.content && (
                             <div className="assistant-actions">
+
                                 <button
                                     onClick={() => copyText(chat.content)}
                                     title="Copy response"
@@ -200,6 +255,7 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                                         <i className="fa-solid fa-rotate-right"></i>
                                     </button>
                                 )}
+
                             </div>
                         )}
 
@@ -209,9 +265,11 @@ function Chat({ modelrequest, isGenerating, regenerateResponse }) {
                                 Generating...
                             </span>
                         )}
+
                     </div>
                 );
             })}
+
         </div>
     );
 }

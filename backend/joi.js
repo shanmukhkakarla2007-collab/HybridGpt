@@ -35,10 +35,16 @@ const chatSchema = Joi.object(
         message: Joi.string()
             .min(1)
             .required(),
-         threadid: Joi.string()
+        threadid: Joi.string()
             .guid({ version: "uuidv4" })
-            .required() 
+            .required() ,
+            
+            documentId: Joi.string()
+            .hex()
+            .length(24)
+            .optional()
+            .allow(null, "")
     }
 )
 
-module.exports={signupSchema,loginSchema,chatSchema};
+module.exports = { signupSchema, loginSchema, chatSchema };

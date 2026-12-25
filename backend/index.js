@@ -25,6 +25,8 @@ const DocumentChunk = require("./models/documentchunks");
 const extractDocument = require("./utils/documentextractor");
 const { createDocumentChunks } = require("./utils/documentchunker");
 const { generateEmbeddings } = require("./utils/embedding");
+const semanticSearch = require("./utils/semanticsearch");
+const generateRAGContext = require("./utils/rag");
 
 
 
@@ -127,8 +129,33 @@ app.delete("/api/threads/:threadid", logincheck, wrapasync(async (req, res, next
     res.json(deletedthread);
 }))
 app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res) => {
-        const { message, threadid } = req.body;
 
+        const { message, threadid, documentId } = req.body;
+
+        let ragContext = "";
+        let sources = [];
+
+        // 1. Retrieve document context if a document is selected.
+        if (documentId) {
+
+            const ragResult = await generateRAGContext(
+                message,
+                req.user.id,
+                documentId
+            );
+
+            ragContext = ragResult.context;
+            sources = ragResult.sources;
+
+            if (!ragContext) {
+                return res.status(404).json({
+                    success: false,
+                    message: "No relevant content found in the selected document."
+                });
+            }
+        }
+
+        // 2. Find existing conversation.
         let thread = await threads.findOne({
             threadid,
             user: req.user.id
@@ -143,30 +170,55 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
             });
         }
 
-        // Add the new user message to the conversation.
+        // 3. Save the user's message.
         thread.messages.push({
             role: "user",
             content: message
         });
 
+        // 4. Prepare conversation history.
         const messages = thread.messages.map((chat) => ({
             role: chat.role,
             content: chat.content
         }));
 
+        // 5. Add document context when RAG is enabled.
+        if (ragContext) {
+
+            messages.unshift({
+                role: "system",
+                content: `You are SigmaGPT, an intelligent AI assistant.
+
+Answer the user's question using the provided document context.
+
+Instructions:
+1. Prioritize the information in the supplied document.
+2. Do not invent facts or claim something is in the document when it is not.
+3. If the answer is not available in the context, clearly say so.
+4. Explain the answer in simple and understandable language.
+5. Mention page numbers when available.
+6. You may use conversation history to understand the user's question, but base document-specific claims on the supplied context.
+
+DOCUMENT CONTEXT:
+
+${ragContext}`
+            });
+        }
+
+        // 6. Create an AbortController.
         const controller = new AbortController();
 
         let completed = false;
         let assistantResponse = "";
 
-        // If the browser disconnects, cancel the upstream AI request.
+        // Cancel OpenAI request if browser disconnects.
         res.on("close", () => {
             if (!completed) {
                 controller.abort();
             }
         });
 
-        // SSE response headers.
+        // 7. Configure SSE headers.
         res.setHeader("Content-Type", "text/event-stream");
         res.setHeader("Cache-Control", "no-cache, no-transform");
         res.setHeader("Connection", "keep-alive");
@@ -181,10 +233,13 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
         };
 
         try {
+
+            // 8. Stream the AI response.
             for await (const chunk of gptmodel.stream(
                 messages,
                 controller.signal
             )) {
+
                 assistantResponse += chunk;
 
                 sendEvent({
@@ -195,6 +250,7 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
 
             completed = true;
 
+            // 9. Save assistant response.
             if (assistantResponse) {
                 thread.messages.push({
                     role: "assistant",
@@ -203,13 +259,26 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
             }
 
             thread.updatedat = new Date();
+
             await thread.save();
 
-            sendEvent({ type: "done" });
+            // 10. Send source information for RAG responses.
+            if (sources.length > 0) {
+                sendEvent({
+                    type: "sources",
+                    sources
+                });
+            }
+
+            sendEvent({
+                type: "done"
+            });
 
             res.end();
+
         } catch (error) {
-            // Save any generated partial response when generation is stopped.
+
+            // Save partial response if generation was interrupted.
             if (assistantResponse) {
                 thread.messages.push({
                     role: "assistant",
@@ -218,9 +287,11 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
             }
 
             thread.updatedat = new Date();
+
             await thread.save();
 
             if (error.name !== "AbortError") {
+
                 console.error("Streaming error:", error);
 
                 sendEvent({
@@ -235,8 +306,9 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
                 res.end();
             }
         }
-    })
-);
+
+    }));
+
 app.post("/api/chat", logincheck, chatvalidation, wrapasync(async (req, res, next) => {
     const { message, threadid } = req.body;
     let findthread = await threads.findOne({ threadid: threadid, user: req.user.id });
@@ -779,6 +851,117 @@ app.post("/api/documents/:documentId/process",logincheck,wrapasync(async (req, r
 
     })
 );
+
+
+app.post("/api/documents/search",logincheck,wrapasync(async (req, res) => {
+
+        const { question, documentId } = req.body;
+
+        // Validate the question.
+        if (
+            !question ||
+            typeof question !== "string" ||
+            !question.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide a valid question."
+            });
+        }
+
+        if (question.length > 2000) {
+            return res.status(400).json({
+                success: false,
+                message: "Question is too long."
+            });
+        }
+
+        // Search only the logged-in user's documents.
+        const results = await semanticSearch(
+            question.trim(),
+            req.user.id,
+            documentId || null
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Semantic search completed successfully.",
+            results: results
+        });
+
+    })
+);
+app.post("/api/chat/rag",logincheck,wrapasync(async (req, res) => {
+
+        const { question, documentId } = req.body;
+
+        if (
+            typeof question !== "string" ||
+            !question.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide a valid question."
+            });
+        }
+
+        if (question.length > 2000) {
+            return res.status(400).json({
+                success: false,
+                message: "Question is too long."
+            });
+        }
+
+        // 1. Retrieve relevant document context.
+        const { context, sources } = await generateRAGContext(
+            question.trim(),
+            req.user.id,
+            documentId || null
+        );
+
+        if (!context) {
+            return res.status(404).json({
+                success: false,
+                message: "No relevant document content was found. Please upload and process a document first."
+            });
+        }
+
+        // 2. Prepare messages for GPT.
+        const messages = [
+            {
+                role: "system",
+                content: `You are SigmaGPT, an AI assistant that answers questions using uploaded documents.
+
+Use the following document context to answer the user's question.
+
+Rules:
+1. Answer using the provided document context.
+2. Do not invent facts that are not present in the context.
+3. If the answer is not available in the context, clearly say so.
+4. Explain answers in simple and understandable language.
+5. Mention page numbers when available.
+
+DOCUMENT CONTEXT:
+${context}`
+            },
+            {
+                role: "user",
+                content: question.trim()
+            }
+        ];
+
+        // 3. Generate GPT response.
+        const answer = await gptmodel.generateResponse(messages);
+
+        return res.status(200).json({
+            success: true,
+            answer,
+            sources
+        });
+
+    })
+);
+
 
 
 
