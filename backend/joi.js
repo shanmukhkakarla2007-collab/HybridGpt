@@ -30,21 +30,24 @@ const loginSchema = Joi.object(
     }
 )
 
-const chatSchema = Joi.object(
-    {
-        message: Joi.string()
-            .min(1)
-            .required(),
-        threadid: Joi.string()
-            .guid({ version: "uuidv4" })
-            .required() ,
-            
-            documentId: Joi.string()
-            .hex()
-            .length(24)
-            .optional()
-            .allow(null, "")
-    }
-)
+const chatSchema = Joi.object({
+    message: Joi.string()
+        .trim()
+        .min(1)
+        .required(),
+
+    threadid: Joi.string()
+        .guid({ version: "uuidv4" })
+        .required(),
+
+    documentIds: Joi.array()
+        .items(
+            Joi.string()
+                .hex()
+                .length(24)
+        )
+        .max(10)
+        .default([])
+});
 
 module.exports = { signupSchema, loginSchema, chatSchema };
