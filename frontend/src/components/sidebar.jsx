@@ -9,13 +9,14 @@ const API_URL = "https://backend-u54n.onrender.com";
 
 function Sidebar() {
     const {
-        allthreads,
-        setallthreads,
-        setisnewchat,
-        setcurrnetchat,
-        currentid,
-        setcurrentid,
-    } = useContext(Mycontext);
+    allthreads,
+    setallthreads,
+    setisnewchat,
+    setcurrnetchat,
+    currentid,
+    setcurrentid,
+    setSelectedDocuments
+} = useContext(Mycontext);
 
     const [editingId, setEditingId] = useState(null);
     const [newTitle, setNewTitle] = useState("");
@@ -70,35 +71,47 @@ function Sidebar() {
 
 
     function newchat() {
-        setcurrentid(crypto.randomUUID());
-        setisnewchat(true);
-        setcurrnetchat([]);
-        setEditingId(null);
-        setNewTitle("");
-        setActiveMenu(null);
-    }
+    setcurrentid(crypto.randomUUID());
+    setisnewchat(true);
+    setcurrnetchat([]);
+    setSelectedDocuments([]);
+    setEditingId(null);
+    setNewTitle("");
+    setActiveMenu(null);
+}
 
     async function oldchat(threadid) {
-        setActiveMenu(null);
-        setEditingId(null);
-        setNewTitle("");
-        setcurrentid(threadid);
-        setisnewchat(false);
+    setcurrentid(threadid);
+    setisnewchat(false);
 
-        try {
-            const response = await axios.get(
+    try {
+        const [chatResponse, contextResponse] = await Promise.all([
+            axios.get(
                 `${API_URL}/api/threads/${threadid}`,
                 { withCredentials: true }
-            );
-            setcurrnetchat(response.data);
-        } catch (err) {
-            toast.error(
-                err.response?.data?.message ||
-                (typeof err.response?.data === "string" ? err.response.data : null) ||
-                "Unable to open this conversation"
-            );
-        }
+            ),
+
+            axios.get(
+                `${API_URL}/api/threads/${threadid}/context`,
+                { withCredentials: true }
+            )
+        ]);
+
+        // Restore conversation messages
+        setcurrnetchat(chatResponse.data);
+
+        // Restore documents attached to this conversation
+        setSelectedDocuments(
+            contextResponse.data.selectedDocuments || []
+        );
+
+    } catch (error) {
+        toast.error(
+            error.response?.data?.message ||
+            "Unable to open conversation"
+        );
     }
+}
 
     function startRename(thread) {
         setEditingId(thread.threadid);

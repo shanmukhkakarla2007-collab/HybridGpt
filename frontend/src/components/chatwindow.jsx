@@ -6,6 +6,7 @@ import { useContext, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
 const API_URL = "https://backend-u54n.onrender.com";
+const MAX_SELECTED_DOCUMENTS = 10;
 
 function Chatwindow() {
 
@@ -21,7 +22,11 @@ function Chatwindow() {
         currentchat,
         setcurrnetchat,
         setallthreads,
-        setisloading
+        setisloading,
+        uploadedDocuments,
+        setUploadedDocuments,
+        selectedDocuments,
+        setSelectedDocuments
     } = useContext(Mycontext);
 
     const mediaRecorderRef = useRef(null);
@@ -32,11 +37,102 @@ function Chatwindow() {
     const [isGenerating, setIsGenerating] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
 
-    // Currently selected and processed document.
-    const [uploadedDocument, setUploadedDocument] = useState(null);
-
-    // Sources returned by the RAG backend.
     const [sources, setSources] = useState([]);
+
+    // --------------------------------------------------
+    // DOCUMENT HELPERS
+    // --------------------------------------------------
+
+    function getDocumentId(document) {
+        return String(document.id || document._id);
+    }
+
+    function isDocumentSelected(documentId) {
+        return selectedDocuments.some(
+            document => getDocumentId(document) === String(documentId)
+        );
+    }
+
+    // --------------------------------------------------
+    // SAVE SELECTED DOCUMENTS TO DATABASE
+    // --------------------------------------------------
+
+    async function saveSelectedDocuments(documents) {
+
+        // New conversations are saved through the first chat request.
+        if (isnewchat) return;
+
+        try {
+
+            const documentIds = documents.map(
+                document => getDocumentId(document)
+            );
+
+            const response = await fetch(
+                `${API_URL}/api/threads/${currentid}/documents`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    credentials: "include",
+                    body: JSON.stringify({
+                        documentIds
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Could not save document selection."
+                );
+            }
+
+        } catch (error) {
+
+            console.error("Document selection save error:", error);
+
+            toast.error("Could not save document selection.");
+        }
+    }
+
+    // --------------------------------------------------
+    // SELECT / REMOVE DOCUMENT
+    // --------------------------------------------------
+
+    function handleDocumentSelection(document, checked) {
+
+        if (isGenerating) return;
+
+        const documentId = getDocumentId(document);
+
+        let updatedDocuments;
+
+        if (checked) {
+
+            if (isDocumentSelected(documentId)) return;
+
+            if (selectedDocuments.length >= MAX_SELECTED_DOCUMENTS) {
+                toast.warning("You can select up to 10 documents.");
+                return;
+            }
+
+            updatedDocuments = [...selectedDocuments, document];
+
+        } else {
+
+            updatedDocuments = selectedDocuments.filter(
+                item => getDocumentId(item) !== documentId
+            );
+        }
+
+        setSelectedDocuments(updatedDocuments);
+        setSources([]);
+
+        saveSelectedDocuments(updatedDocuments);
+    }
 
     // --------------------------------------------------
     // READ SERVER-SENT EVENTS
@@ -98,10 +194,8 @@ function Chatwindow() {
                 }
             }
 
-            // Flush remaining decoder data.
             buffer += decoder.decode();
 
-            // Process final incomplete event.
             if (buffer.trim()) {
                 processEvent(buffer);
             }
@@ -139,10 +233,33 @@ function Chatwindow() {
 
             console.error("Thread refresh error:", error);
 
-            toast.error(
-                "Could not refresh the conversation list"
+            toast.error("Could not refresh the conversation list");
+        }
+    }
+
+    // --------------------------------------------------
+    // REFRESH DOCUMENT LIBRARY
+    // --------------------------------------------------
+
+    async function refreshDocuments() {
+
+        const response = await fetch(
+            `${API_URL}/api/documents`,
+            {
+                method: "GET",
+                credentials: "include"
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message || "Could not refresh document library."
             );
         }
+
+        setUploadedDocuments(data.documents || []);
     }
 
     // --------------------------------------------------
@@ -155,49 +272,34 @@ function Chatwindow() {
 
         if (!file) return;
 
-        const allowedExtensions = [
-            ".pdf",
-            ".txt",
-            ".docx"
-        ];
+        const allowedExtensions = [".pdf", ".txt", ".docx"];
 
         const extension = file.name
             .slice(file.name.lastIndexOf("."))
             .toLowerCase();
 
         if (!allowedExtensions.includes(extension)) {
-
-            toast.error(
-                "Only PDF, TXT and DOCX files are allowed."
-            );
-
+            toast.error("Only PDF, TXT and DOCX files are allowed.");
             event.target.value = "";
             return;
         }
 
         if (file.size > 10 * 1024 * 1024) {
-
-            toast.error(
-                "File size must be less than 10 MB."
-            );
-
+            toast.error("File size must be less than 10 MB.");
             event.target.value = "";
             return;
         }
 
         const formData = new FormData();
-
         formData.append("document", file);
 
         try {
 
             setIsUploading(true);
-
-            // Clear previous selection while processing the new file.
-            setUploadedDocument(null);
             setSources([]);
 
             // 1. Upload original document.
+
             const response = await fetch(
                 `${API_URL}/api/documents/upload`,
                 {
@@ -215,11 +317,10 @@ function Chatwindow() {
                 );
             }
 
-            toast.success(
-                "Document uploaded. Extracting text..."
-            );
+            toast.success("Document uploaded. Processing...");
 
-            // 2. Process document and generate embeddings.
+            // 2. Extract text, create chunks and generate embeddings.
+
             const processResponse = await fetch(
                 `${API_URL}/api/documents/${data.document.id}/process`,
                 {
@@ -232,23 +333,43 @@ function Chatwindow() {
 
             if (!processResponse.ok) {
                 throw new Error(
-                    processData.message ||
-                    "Document processing failed."
+                    processData.message || "Document processing failed."
                 );
             }
 
-            // 3. Select the processed document for RAG chat.
-            setUploadedDocument(processData.document);
+            const processedDocument = processData.document;
 
-            setSources([]);
+            // 3. Refresh document library.
+
+            await refreshDocuments();
+
+            // 4. Automatically select the newly processed document.
+
+            const newId = getDocumentId(processedDocument);
+
+            if (!isDocumentSelected(newId)) {
+
+                if (selectedDocuments.length >= MAX_SELECTED_DOCUMENTS) {
+
+                    toast.warning(
+                        "Document uploaded, but you already have 10 selected documents."
+                    );
+
+                } else {
+
+                    const updatedDocuments = [
+                        ...selectedDocuments,
+                        processedDocument
+                    ];
+
+                    setSelectedDocuments(updatedDocuments);
+
+                    await saveSelectedDocuments(updatedDocuments);
+                }
+            }
 
             toast.success(
-                `Document processed! ${processData.document.totalchunks} chunks created.`
-            );
-
-            console.log(
-                "Processed document:",
-                processData.document
+                `Document processed! ${processedDocument.totalchunks} chunks created.`
             );
 
         } catch (error) {
@@ -262,7 +383,6 @@ function Chatwindow() {
         } finally {
 
             setIsUploading(false);
-
             event.target.value = "";
         }
     }
@@ -281,7 +401,8 @@ function Chatwindow() {
             setisnewchat(false);
         }
 
-        // Add user message to frontend.
+        // Add user message.
+
         if (addUserMessage) {
 
             setcurrnetchat(prev => [
@@ -293,7 +414,8 @@ function Chatwindow() {
             ]);
         }
 
-        // Add empty assistant message for incoming tokens.
+        // Add assistant placeholder.
+
         setcurrnetchat(prev => [
             ...prev,
             {
@@ -307,7 +429,6 @@ function Chatwindow() {
         setIsGenerating(true);
         setisloading(true);
 
-        // Clear previous answer's source references.
         setSources([]);
 
         const controller = new AbortController();
@@ -318,7 +439,8 @@ function Chatwindow() {
 
         try {
 
-            // 1. Send question and selected document ID.
+            // Send selected document IDs to backend.
+
             const response = await fetch(
                 `${API_URL}/api/chat/stream`,
                 {
@@ -335,9 +457,9 @@ function Chatwindow() {
                     body: JSON.stringify({
                         message,
                         threadid: currentid,
-
-                        // Null means normal chat.
-                        documentId: uploadedDocument?.id || null
+                        documentIds: selectedDocuments.map(
+                            document => getDocumentId(document)
+                        )
                     })
                 }
             );
@@ -349,8 +471,7 @@ function Chatwindow() {
                 );
 
                 throw new Error(
-                    errorData.message ||
-                    "Request failed"
+                    errorData.message || "Request failed"
                 );
             }
 
@@ -360,11 +481,13 @@ function Chatwindow() {
                 );
             }
 
-            // 2. Read streamed response and source events.
+            // Read streamed response and sources.
+
             await readStream(
                 response,
 
-                // Incoming text chunks.
+                // Incoming text.
+
                 chunk => {
 
                     completeResponse += chunk;
@@ -381,7 +504,6 @@ function Chatwindow() {
 
                             updated[lastIndex] = {
                                 ...updated[lastIndex],
-
                                 content:
                                     updated[lastIndex].content + chunk
                             };
@@ -391,16 +513,15 @@ function Chatwindow() {
                     });
                 },
 
-                // Retrieved document sources.
+                // Retrieved sources.
+
                 receivedSources => {
                     setSources(receivedSources);
                 }
             );
 
-            // 3. Synchronize reply context.
             setreply(completeResponse);
 
-            // 4. Refresh sidebar.
             await refreshThreads();
 
         } catch (error) {
@@ -419,7 +540,6 @@ function Chatwindow() {
                     error.message || "Something went wrong"
                 );
 
-                // Remove empty assistant placeholder.
                 setcurrnetchat(prev => {
 
                     const last = prev[prev.length - 1];
@@ -475,10 +595,7 @@ function Chatwindow() {
             previousMessage.role !== "user"
         ) {
 
-            toast.error(
-                "Cannot regenerate this response"
-            );
-
+            toast.error("Cannot regenerate this response");
             return;
         }
 
@@ -486,26 +603,9 @@ function Chatwindow() {
 
         setcurrnetchat(prev => prev.slice(0, -1));
 
-        // Reuses the currently selected document.
         modelrequest(userPrompt, {
             addUserMessage: false
         });
-    }
-
-    // --------------------------------------------------
-    // REMOVE SELECTED DOCUMENT
-    // --------------------------------------------------
-
-    function removeSelectedDocument() {
-
-        if (isGenerating) return;
-
-        setUploadedDocument(null);
-        setSources([]);
-
-        toast.info(
-            "Document removed from chat context"
-        );
     }
 
     // --------------------------------------------------
@@ -623,6 +723,7 @@ function Chatwindow() {
     // --------------------------------------------------
 
     return (
+
         <div className="chatwindow">
 
             <Chat
@@ -640,6 +741,7 @@ function Chatwindow() {
             >
 
                 {/* Hidden document input */}
+
                 <input
                     type="file"
                     ref={fileInputRef}
@@ -648,7 +750,58 @@ function Chatwindow() {
                     onChange={uploadDocument}
                 />
 
+                {/* Document library */}
+
+                <div className="document-library">
+
+                    <p>My documents</p>
+
+                    {uploadedDocuments.length === 0 ? (
+
+                        <p>No documents uploaded yet.</p>
+
+                    ) : (
+
+                        uploadedDocuments
+                            .filter(
+                                document =>
+                                    document.status === "completed"
+                            )
+                            .map(document => {
+
+                                const documentId =
+                                    getDocumentId(document);
+
+                                return (
+
+                                    <label key={documentId}>
+
+                                        <input
+                                            type="checkbox"
+                                            checked={isDocumentSelected(documentId)}
+                                            disabled={isGenerating}
+                                            onChange={event =>
+                                                handleDocumentSelection(
+                                                    document,
+                                                    event.target.checked
+                                                )
+                                            }
+                                        />
+
+                                        <span>
+                                            {document.filename ||
+                                                document.originalname}
+                                        </span>
+
+                                    </label>
+                                );
+                            })
+                    )}
+
+                </div>
+
                 {/* Upload button */}
+
                 <button
                     className="fileuploadbtn"
                     type="button"
@@ -658,6 +811,7 @@ function Chatwindow() {
                     }
                     title="Upload PDF, TXT or DOCX"
                 >
+
                     {isUploading ? (
 
                         <i className="fa-solid fa-spinner fa-spin fileupload"></i>
@@ -667,15 +821,17 @@ function Chatwindow() {
                         <i className="fa-solid fa-plus fileupload"></i>
 
                     )}
+
                 </button>
 
                 {/* Message input */}
+
                 <input
                     type="text"
                     value={prompt}
                     placeholder={
-                        uploadedDocument
-                            ? "Ask a question about your document..."
+                        selectedDocuments.length > 0
+                            ? "Ask a question about your documents..."
                             : "Ask anything"
                     }
                     disabled={isGenerating}
@@ -695,32 +851,61 @@ function Chatwindow() {
                     }}
                 />
 
-                {/* Selected document */}
-                {uploadedDocument && (
+                {/* Selected documents */}
 
-                    <div className="uploaded-document">
+                {selectedDocuments.length > 0 && (
 
-                        <i className="fa-solid fa-file-lines"></i>
+                    <div className="selected-documents">
 
-                        <span title={uploadedDocument.filename}>
-                            {uploadedDocument.filename}
-                        </span>
+                        {selectedDocuments.map(document => {
 
-                        <i className="fa-solid fa-check-circle"></i>
+                            const documentId =
+                                getDocumentId(document);
 
-                        <button
-                            type="button"
-                            disabled={isGenerating}
-                            onClick={removeSelectedDocument}
-                            title="Remove document from chat"
-                        >
-                            <i className="fa-solid fa-xmark"></i>
-                        </button>
+                            return (
+
+                                <div
+                                    className="uploaded-document"
+                                    key={documentId}
+                                >
+
+                                    <i className="fa-solid fa-file-lines"></i>
+
+                                    <span
+                                        title={
+                                            document.filename ||
+                                            document.originalname
+                                        }
+                                    >
+                                        {document.filename ||
+                                            document.originalname}
+                                    </span>
+
+                                    <i className="fa-solid fa-check-circle"></i>
+
+                                    <button
+                                        type="button"
+                                        disabled={isGenerating}
+                                        onClick={() =>
+                                            handleDocumentSelection(
+                                                document,
+                                                false
+                                            )
+                                        }
+                                        title="Remove document from chat"
+                                    >
+                                        <i className="fa-solid fa-xmark"></i>
+                                    </button>
+
+                                </div>
+                            );
+                        })}
 
                     </div>
                 )}
 
                 {/* Voice and send controls */}
+
                 <div className="submit">
 
                     <button
@@ -735,6 +920,7 @@ function Chatwindow() {
                             }
                         }}
                     >
+
                         {!isrecording ? (
 
                             <i className="fa-solid fa-microphone vocal"></i>
@@ -744,6 +930,7 @@ function Chatwindow() {
                             <i className="fa-solid fa-record-vinyl"></i>
 
                         )}
+
                     </button>
 
                     {isGenerating ? (

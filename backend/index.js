@@ -130,29 +130,37 @@ app.delete("/api/threads/:threadid", logincheck, wrapasync(async (req, res, next
 }))
 app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res) => {
 
-        const { message, threadid, documentId } = req.body;
+        const {
+            message,
+            threadid,
+            documentIds = []
+        } = req.body;
 
         let ragContext = "";
         let sources = [];
 
-        // 1. Retrieve document context if a document is selected.
-        if (documentId) {
+        // 1. Validate document IDs.
+        if (!Array.isArray(documentIds)) {
+            return res.status(400).json({
+                success: false,
+                message: "documentIds must be an array."
+            });
+        }
 
-            const ragResult = await generateRAGContext(
-                message,
-                req.user.id,
-                documentId
-            );
+        const uniqueIds = [...new Set(documentIds.map(String))];
 
-            ragContext = ragResult.context;
-            sources = ragResult.sources;
+        if (uniqueIds.length > 10) {
+            return res.status(400).json({
+                success: false,
+                message: "You can select a maximum of 10 documents."
+            });
+        }
 
-            if (!ragContext) {
-                return res.status(404).json({
-                    success: false,
-                    message: "No relevant content found in the selected document."
-                });
-            }
+        if (!uniqueIds.every(id => mongoose.isValidObjectId(id))) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid document ID."
+            });
         }
 
         // 2. Find existing conversation.
@@ -170,19 +178,58 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
             });
         }
 
-        // 3. Save the user's message.
+        // 3. Validate document ownership and processing status.
+        const selectedDocuments = await Document.find({
+            _id: { $in: uniqueIds },
+            user: req.user.id,
+            status: "completed"
+        }).select("_id");
+
+        if (selectedDocuments.length !== uniqueIds.length) {
+            return res.status(403).json({
+                success: false,
+                message: "One or more documents are unavailable or not processed."
+            });
+        }
+
+        // 4. Persist selected documents in the conversation.
+        thread.selectedDocuments = selectedDocuments.map(
+            doc => doc._id
+        );
+
+        // 5. Retrieve context from selected documents.
+        if (uniqueIds.length > 0) {
+
+            const ragResult = await generateRAGContext(
+                message,
+                req.user.id,
+                uniqueIds
+            );
+
+            ragContext = ragResult.context;
+            sources = ragResult.sources;
+
+            if (!ragContext) {
+                return res.status(404).json({
+                    success: false,
+                    message: "No relevant content found in the selected documents."
+                });
+            }
+        }
+
+        // 6. Save user's message.
         thread.messages.push({
             role: "user",
             content: message
         });
 
-        // 4. Prepare conversation history.
-        const messages = thread.messages.map((chat) => ({
+        // 7. Prepare conversation history.
+        const messages = thread.messages.map(chat => ({
             role: chat.role,
             content: chat.content
         }));
 
-        // 5. Add document context when RAG is enabled.
+        // 8. Add RAG context when documents are selected.
         if (ragContext) {
 
             messages.unshift({
@@ -192,8 +239,8 @@ app.post("/api/chat/stream",logincheck,chatvalidation,wrapasync(async (req, res)
 Answer the user's question using the provided document context.
 
 Instructions:
-1. Prioritize the information in the supplied document.
-2. Do not invent facts or claim something is in the document when it is not.
+1. Prioritize information from the supplied documents.
+2. Do not invent facts or claim something is in a document when it is not.
 3. If the answer is not available in the context, clearly say so.
 4. Explain the answer in simple and understandable language.
 5. Mention page numbers when available.
@@ -205,20 +252,19 @@ ${ragContext}`
             });
         }
 
-        // 6. Create an AbortController.
+        // 9. Create AbortController.
         const controller = new AbortController();
 
         let completed = false;
         let assistantResponse = "";
 
-        // Cancel OpenAI request if browser disconnects.
         res.on("close", () => {
             if (!completed) {
                 controller.abort();
             }
         });
 
-        // 7. Configure SSE headers.
+        // 10. Configure SSE headers.
         res.setHeader("Content-Type", "text/event-stream");
         res.setHeader("Cache-Control", "no-cache, no-transform");
         res.setHeader("Connection", "keep-alive");
@@ -234,7 +280,7 @@ ${ragContext}`
 
         try {
 
-            // 8. Stream the AI response.
+            // 11. Stream AI response.
             for await (const chunk of gptmodel.stream(
                 messages,
                 controller.signal
@@ -250,7 +296,7 @@ ${ragContext}`
 
             completed = true;
 
-            // 9. Save assistant response.
+            // 12. Save assistant response.
             if (assistantResponse) {
                 thread.messages.push({
                     role: "assistant",
@@ -262,7 +308,7 @@ ${ragContext}`
 
             await thread.save();
 
-            // 10. Send source information for RAG responses.
+            // 13. Send source information.
             if (sources.length > 0) {
                 sendEvent({
                     type: "sources",
@@ -306,9 +352,8 @@ ${ragContext}`
                 res.end();
             }
         }
-
-    }));
-
+    })
+);
 app.post("/api/chat", logincheck, chatvalidation, wrapasync(async (req, res, next) => {
     const { message, threadid } = req.body;
     let findthread = await threads.findOne({ threadid: threadid, user: req.user.id });
@@ -671,8 +716,6 @@ app.post("/api/documents/upload",logincheck,handleDocumentUpload,wrapasync(async
         }
     })
 );
-
-
 function downloadFromGridFS(fileid) {
     return new Promise((resolve, reject) => {
 
@@ -851,8 +894,6 @@ app.post("/api/documents/:documentId/process",logincheck,wrapasync(async (req, r
 
     })
 );
-
-
 app.post("/api/documents/search",logincheck,wrapasync(async (req, res) => {
 
         const { question, documentId } = req.body;
@@ -961,7 +1002,117 @@ ${context}`
 
     })
 );
+app.get("/api/documents",logincheck,wrapasync(async (req, res) => {
 
+        const allDocuments = await Document.find({
+            user: req.user.id
+        })
+        .select("_id originalname mimetype size status totalchunks totalpages createdat")
+        .sort({ createdat: -1 })
+        .lean();
+
+        res.json({
+            success: true,
+            documents: allDocuments.map(doc => ({
+                id: doc._id,
+                filename: doc.originalname,
+                mimetype: doc.mimetype,
+                size: doc.size,
+                status: doc.status,
+                totalchunks: doc.totalchunks,
+                totalpages: doc.totalpages,
+                createdat: doc.createdat
+            }))
+        });
+    })
+);
+app.put("/api/threads/:threadid/documents",logincheck,wrapasync(async (req, res, next) => {
+
+        const { threadid } = req.params;
+        const { documentIds } = req.body;
+
+        if (!Array.isArray(documentIds)) {
+            return res.status(400).json({
+                message: "documentIds must be an array."
+            });
+        }
+
+        if (documentIds.length > 10) {
+            return res.status(400).json({
+                message: "You can select a maximum of 10 documents."
+            });
+        }
+
+        const uniqueIds = [...new Set(documentIds.map(String))];
+
+        if (!uniqueIds.every(id => mongoose.isValidObjectId(id))) {
+            return res.status(400).json({
+                message: "Invalid document ID."
+            });
+        }
+
+        const ownedDocuments = await Document.find({
+            _id: { $in: uniqueIds },
+            user: req.user.id,
+            status: "completed"
+        }).select("_id");
+
+        if (ownedDocuments.length !== uniqueIds.length) {
+            return res.status(403).json({
+                message: "One or more documents are unavailable or not processed."
+            });
+        }
+
+        let thread = await threads.findOne({
+            threadid,
+            user: req.user.id
+        });
+
+        if (!thread) {
+            return res.status(404).json({
+                message: "Conversation not found."
+            });
+        }
+
+        thread.selectedDocuments = ownedDocuments.map(doc => doc._id);
+
+        await thread.save();
+
+        res.json({
+            success: true,
+            selectedDocuments: thread.selectedDocuments
+        });
+    })
+);
+app.get("/api/threads/:threadid/context",logincheck,wrapasync(async (req, res) => {
+
+        const thread = await threads.findOne({
+            threadid: req.params.threadid,
+            user: req.user.id
+        }).populate({
+            path: "selectedDocuments",
+            select: "originalname mimetype size status totalchunks totalpages"
+        });
+
+        if (!thread) {
+            return res.status(404).json({
+                message: "Conversation not found."
+            });
+        }
+
+        res.json({
+            selectedDocuments: thread.selectedDocuments.map(doc => ({
+                id: doc._id,
+                filename: doc.originalname,
+                mimetype: doc.mimetype,
+                size: doc.size,
+                status: doc.status,
+                totalchunks: doc.totalchunks,
+                totalpages: doc.totalpages
+            }))
+        });
+    })
+);
 
 
 
