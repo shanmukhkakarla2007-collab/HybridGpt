@@ -36,12 +36,10 @@ function Chatwindow() {
 
     const [isGenerating, setIsGenerating] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
-
+    const [showDocumentMenu, setShowDocumentMenu] = useState(false);
     const [sources, setSources] = useState([]);
 
-    // --------------------------------------------------
     // DOCUMENT HELPERS
-    // --------------------------------------------------
 
     function getDocumentId(document) {
         return String(document.id || document._id);
@@ -53,20 +51,15 @@ function Chatwindow() {
         );
     }
 
-    // --------------------------------------------------
-    // SAVE SELECTED DOCUMENTS TO DATABASE
-    // --------------------------------------------------
+    // SAVE SELECTED DOCUMENTS
 
     async function saveSelectedDocuments(documents) {
 
-        // New conversations are saved through the first chat request.
         if (isnewchat) return;
 
         try {
 
-            const documentIds = documents.map(
-                document => getDocumentId(document)
-            );
+            const documentIds = documents.map(getDocumentId);
 
             const response = await fetch(
                 `${API_URL}/api/threads/${currentid}/documents`,
@@ -76,9 +69,7 @@ function Chatwindow() {
                         "Content-Type": "application/json"
                     },
                     credentials: "include",
-                    body: JSON.stringify({
-                        documentIds
-                    })
+                    body: JSON.stringify({ documentIds })
                 }
             );
 
@@ -93,14 +84,11 @@ function Chatwindow() {
         } catch (error) {
 
             console.error("Document selection save error:", error);
-
             toast.error("Could not save document selection.");
         }
     }
 
-    // --------------------------------------------------
     // SELECT / REMOVE DOCUMENT
-    // --------------------------------------------------
 
     function handleDocumentSelection(document, checked) {
 
@@ -134,15 +122,12 @@ function Chatwindow() {
         saveSelectedDocuments(updatedDocuments);
     }
 
-    // --------------------------------------------------
     // READ SERVER-SENT EVENTS
-    // --------------------------------------------------
 
     async function readStream(response, onDelta, onSources) {
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-
         let buffer = "";
 
         function processEvent(event) {
@@ -181,12 +166,9 @@ function Chatwindow() {
 
                 if (done) break;
 
-                buffer += decoder.decode(value, {
-                    stream: true
-                });
+                buffer += decoder.decode(value, { stream: true });
 
                 const events = buffer.split("\n\n");
-
                 buffer = events.pop() || "";
 
                 for (const event of events) {
@@ -205,9 +187,7 @@ function Chatwindow() {
         }
     }
 
-    // --------------------------------------------------
     // REFRESH THREADS
-    // --------------------------------------------------
 
     async function refreshThreads() {
 
@@ -226,20 +206,16 @@ function Chatwindow() {
             }
 
             const data = await response.json();
-
             setallthreads(data.allthreads);
 
         } catch (error) {
 
             console.error("Thread refresh error:", error);
-
             toast.error("Could not refresh the conversation list");
         }
     }
 
-    // --------------------------------------------------
     // REFRESH DOCUMENT LIBRARY
-    // --------------------------------------------------
 
     async function refreshDocuments() {
 
@@ -262,9 +238,7 @@ function Chatwindow() {
         setUploadedDocuments(data.documents || []);
     }
 
-    // --------------------------------------------------
     // UPLOAD AND PROCESS DOCUMENT
-    // --------------------------------------------------
 
     async function uploadDocument(event) {
 
@@ -298,8 +272,6 @@ function Chatwindow() {
             setIsUploading(true);
             setSources([]);
 
-            // 1. Upload original document.
-
             const response = await fetch(
                 `${API_URL}/api/documents/upload`,
                 {
@@ -319,8 +291,6 @@ function Chatwindow() {
 
             toast.success("Document uploaded. Processing...");
 
-            // 2. Extract text, create chunks and generate embeddings.
-
             const processResponse = await fetch(
                 `${API_URL}/api/documents/${data.document.id}/process`,
                 {
@@ -339,11 +309,7 @@ function Chatwindow() {
 
             const processedDocument = processData.document;
 
-            // 3. Refresh document library.
-
             await refreshDocuments();
-
-            // 4. Automatically select the newly processed document.
 
             const newId = getDocumentId(processedDocument);
 
@@ -363,10 +329,11 @@ function Chatwindow() {
                     ];
 
                     setSelectedDocuments(updatedDocuments);
-
                     await saveSelectedDocuments(updatedDocuments);
                 }
             }
+
+            setShowDocumentMenu(false);
 
             toast.success(
                 `Document processed! ${processedDocument.totalchunks} chunks created.`
@@ -387,9 +354,7 @@ function Chatwindow() {
         }
     }
 
-    // --------------------------------------------------
     // MAIN STREAMING FUNCTION
-    // --------------------------------------------------
 
     async function modelrequest(message, options = {}) {
 
@@ -401,8 +366,6 @@ function Chatwindow() {
             setisnewchat(false);
         }
 
-        // Add user message.
-
         if (addUserMessage) {
 
             setcurrnetchat(prev => [
@@ -413,8 +376,6 @@ function Chatwindow() {
                 }
             ]);
         }
-
-        // Add assistant placeholder.
 
         setcurrnetchat(prev => [
             ...prev,
@@ -428,32 +389,24 @@ function Chatwindow() {
 
         setIsGenerating(true);
         setisloading(true);
-
         setSources([]);
 
         const controller = new AbortController();
-
         abortControllerRef.current = controller;
 
         let completeResponse = "";
 
         try {
 
-            // Send selected document IDs to backend.
-
             const response = await fetch(
                 `${API_URL}/api/chat/stream`,
                 {
                     method: "POST",
-
                     headers: {
                         "Content-Type": "application/json"
                     },
-
                     credentials: "include",
-
                     signal: controller.signal,
-
                     body: JSON.stringify({
                         message,
                         threadid: currentid,
@@ -481,12 +434,8 @@ function Chatwindow() {
                 );
             }
 
-            // Read streamed response and sources.
-
             await readStream(
                 response,
-
-                // Incoming text.
 
                 chunk => {
 
@@ -495,12 +444,9 @@ function Chatwindow() {
                     setcurrnetchat(prev => {
 
                         const updated = [...prev];
-
                         const lastIndex = updated.length - 1;
 
-                        if (
-                            updated[lastIndex]?.role === "assistant"
-                        ) {
+                        if (updated[lastIndex]?.role === "assistant") {
 
                             updated[lastIndex] = {
                                 ...updated[lastIndex],
@@ -512,8 +458,6 @@ function Chatwindow() {
                         return updated;
                     });
                 },
-
-                // Retrieved sources.
 
                 receivedSources => {
                     setSources(receivedSources);
@@ -563,38 +507,29 @@ function Chatwindow() {
 
             setIsGenerating(false);
             setisloading(false);
-
             abortControllerRef.current = null;
         }
     }
 
-    // --------------------------------------------------
     // STOP GENERATION
-    // --------------------------------------------------
 
     function stopGeneration() {
         abortControllerRef.current?.abort();
     }
 
-    // --------------------------------------------------
     // REGENERATE RESPONSE
-    // --------------------------------------------------
 
     function regenerateResponse() {
 
         if (isGenerating || currentchat.length < 2) return;
 
-        const lastMessage =
-            currentchat[currentchat.length - 1];
-
-        const previousMessage =
-            currentchat[currentchat.length - 2];
+        const lastMessage = currentchat[currentchat.length - 1];
+        const previousMessage = currentchat[currentchat.length - 2];
 
         if (
             lastMessage.role !== "assistant" ||
             previousMessage.role !== "user"
         ) {
-
             toast.error("Cannot regenerate this response");
             return;
         }
@@ -608,9 +543,7 @@ function Chatwindow() {
         });
     }
 
-    // --------------------------------------------------
     // VOICE RECORDING
-    // --------------------------------------------------
 
     async function startrecording() {
 
@@ -621,11 +554,9 @@ function Chatwindow() {
                     audio: true
                 });
 
-            const mediaRecorder =
-                new MediaRecorder(stream);
+            const mediaRecorder = new MediaRecorder(stream);
 
             mediaRecorderRef.current = mediaRecorder;
-
             audioChunksRef.current = [];
 
             mediaRecorder.ondataavailable = event => {
@@ -639,9 +570,7 @@ function Chatwindow() {
 
                 const audioBlob = new Blob(
                     audioChunksRef.current,
-                    {
-                        type: "audio/webm"
-                    }
+                    { type: "audio/webm" }
                 );
 
                 stream.getTracks().forEach(
@@ -652,7 +581,6 @@ function Chatwindow() {
             };
 
             mediaRecorder.start();
-
             setisrecording(true);
 
         } catch (error) {
@@ -663,23 +591,17 @@ function Chatwindow() {
         }
     }
 
-    // --------------------------------------------------
     // STOP VOICE RECORDING
-    // --------------------------------------------------
 
     function stoprecording() {
 
         if (mediaRecorderRef.current) {
-
             mediaRecorderRef.current.stop();
-
             setisrecording(false);
         }
     }
 
-    // --------------------------------------------------
     // AUDIO TRANSCRIPTION
-    // --------------------------------------------------
 
     async function transcribeAudio(audioBlob) {
 
@@ -707,7 +629,6 @@ function Chatwindow() {
             }
 
             const data = await response.json();
-
             setprompt(data.text);
 
         } catch (error) {
@@ -718,9 +639,7 @@ function Chatwindow() {
         }
     }
 
-    // --------------------------------------------------
     // JSX
-    // --------------------------------------------------
 
     return (
 
@@ -740,7 +659,7 @@ function Chatwindow() {
                 }}
             >
 
-                {/* Hidden document input */}
+                {/* Hidden file input */}
 
                 <input
                     type="file"
@@ -748,107 +667,6 @@ function Chatwindow() {
                     accept=".pdf,.txt,.docx"
                     hidden
                     onChange={uploadDocument}
-                />
-
-                {/* Document library */}
-
-                <div className="document-library">
-
-                    <p>My documents</p>
-
-                    {uploadedDocuments.length === 0 ? (
-
-                        <p>No documents uploaded yet.</p>
-
-                    ) : (
-
-                        uploadedDocuments
-                            .filter(
-                                document =>
-                                    document.status === "completed"
-                            )
-                            .map(document => {
-
-                                const documentId =
-                                    getDocumentId(document);
-
-                                return (
-
-                                    <label key={documentId}>
-
-                                        <input
-                                            type="checkbox"
-                                            checked={isDocumentSelected(documentId)}
-                                            disabled={isGenerating}
-                                            onChange={event =>
-                                                handleDocumentSelection(
-                                                    document,
-                                                    event.target.checked
-                                                )
-                                            }
-                                        />
-
-                                        <span>
-                                            {document.filename ||
-                                                document.originalname}
-                                        </span>
-
-                                    </label>
-                                );
-                            })
-                    )}
-
-                </div>
-
-                {/* Upload button */}
-
-                <button
-                    className="fileuploadbtn"
-                    type="button"
-                    disabled={isUploading || isGenerating}
-                    onClick={() =>
-                        fileInputRef.current?.click()
-                    }
-                    title="Upload PDF, TXT or DOCX"
-                >
-
-                    {isUploading ? (
-
-                        <i className="fa-solid fa-spinner fa-spin fileupload"></i>
-
-                    ) : (
-
-                        <i className="fa-solid fa-plus fileupload"></i>
-
-                    )}
-
-                </button>
-
-                {/* Message input */}
-
-                <input
-                    type="text"
-                    value={prompt}
-                    placeholder={
-                        selectedDocuments.length > 0
-                            ? "Ask a question about your documents..."
-                            : "Ask anything"
-                    }
-                    disabled={isGenerating}
-                    onChange={e => setprompt(e.target.value)}
-                    onKeyDown={e => {
-
-                        if (
-                            e.key === "Enter" &&
-                            !e.shiftKey &&
-                            !isrecording
-                        ) {
-
-                            e.preventDefault();
-
-                            modelrequest(prompt);
-                        }
-                    }}
                 />
 
                 {/* Selected documents */}
@@ -859,13 +677,12 @@ function Chatwindow() {
 
                         {selectedDocuments.map(document => {
 
-                            const documentId =
-                                getDocumentId(document);
+                            const documentId = getDocumentId(document);
 
                             return (
 
                                 <div
-                                    className="uploaded-document"
+                                    className="selected-document-chip"
                                     key={documentId}
                                 >
 
@@ -904,6 +721,132 @@ function Chatwindow() {
                     </div>
                 )}
 
+                {/* Document popup */}
+
+                {showDocumentMenu && (
+
+                    <div className="document-menu">
+
+                        <div className="document-library">
+
+                            <p className="document-menu-title">
+                                My documents
+                            </p>
+
+                            {uploadedDocuments.filter(
+                                document => document.status === "completed"
+                            ).length === 0 ? (
+
+                                <p className="empty-documents">
+                                    No documents uploaded yet.
+                                </p>
+
+                            ) : (
+
+                                uploadedDocuments
+                                    .filter(
+                                        document =>
+                                            document.status === "completed"
+                                    )
+                                    .map(document => {
+
+                                        const documentId =
+                                            getDocumentId(document);
+
+                                        return (
+
+                                            <label
+                                                className="document-option"
+                                                key={documentId}
+                                            >
+
+                                                <input
+                                                    type="checkbox"
+                                                    checked={isDocumentSelected(documentId)}
+                                                    disabled={isGenerating}
+                                                    onChange={event =>
+                                                        handleDocumentSelection(
+                                                            document,
+                                                            event.target.checked
+                                                        )
+                                                    }
+                                                />
+
+                                                <i className="fa-solid fa-file-pdf"></i>
+
+                                                <span>
+                                                    {document.filename ||
+                                                        document.originalname}
+                                                </span>
+
+                                            </label>
+                                        );
+                                    })
+                            )}
+
+                        </div>
+
+                        <button
+                            type="button"
+                            className="menu-upload-btn"
+                            disabled={isUploading || isGenerating}
+                            onClick={() =>
+                                fileInputRef.current?.click()
+                            }
+                        >
+
+                            {isUploading ? (
+                                <i className="fa-solid fa-spinner fa-spin"></i>
+                            ) : (
+                                <i className="fa-solid fa-upload"></i>
+                            )}
+
+                            Upload a document
+
+                        </button>
+
+                    </div>
+                )}
+
+                {/* Plus button */}
+
+                <button
+                    className="fileuploadbtn"
+                    type="button"
+                    disabled={isUploading || isGenerating}
+                    onClick={() =>
+                        setShowDocumentMenu(previous => !previous)
+                    }
+                    title="Add documents"
+                >
+                    <i className="fa-solid fa-plus fileupload"></i>
+                </button>
+
+                {/* Message input */}
+
+                <input
+                    type="text"
+                    value={prompt}
+                    placeholder={
+                        selectedDocuments.length > 0
+                            ? "Ask a question about your documents..."
+                            : "Ask anything"
+                    }
+                    disabled={isGenerating}
+                    onChange={e => setprompt(e.target.value)}
+                    onKeyDown={e => {
+
+                        if (
+                            e.key === "Enter" &&
+                            !e.shiftKey &&
+                            !isrecording
+                        ) {
+                            e.preventDefault();
+                            modelrequest(prompt);
+                        }
+                    }}
+                />
+
                 {/* Voice and send controls */}
 
                 <div className="submit">
@@ -922,13 +865,9 @@ function Chatwindow() {
                     >
 
                         {!isrecording ? (
-
                             <i className="fa-solid fa-microphone vocal"></i>
-
                         ) : (
-
                             <i className="fa-solid fa-record-vinyl"></i>
-
                         )}
 
                     </button>
